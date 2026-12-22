@@ -1,0 +1,166 @@
+"""Folio desktop launcher and authenticated loopback transport."""
+import os, sys, time, threading, secrets, json, subprocess, webbrowser, traceback
+from pathlib import Path
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+BASE=Path(__file__).resolve().parent
+sys.path.insert(0,str(BASE.parent/'vendor'))
+sys.path.insert(0,str(BASE))
+from engine import Store,register,start_sync,fetch_body,draft,deliver,Problem,check,decoded,encoded,err,dumps,MIB
+from services import calendar,ollama
+from transfer import export_settings,transfer
+
+import recovery
+def dispatch(store,op,p):
+    if op in ('changes','cancelChange'):
+        import mail_sync
+        if op=='cancelChange':mail_sync.cancel(store,p['ticket'])
+        return mail_sync.review(store)
+    if op=='pulse':
+        import watcher
+        return watcher.pulse(store)
+    if op=='history':return recovery.history(store)
+    if op=='backups':
+        if p.get('manual'):recovery.backup(store,True)
+        return recovery.info(store)
+    if op=='folders':
+        from engine import folder_edit
+        return folder_edit(store,p)
+    if op in ('askSearch','askSummary'):
+        import askmail
+        return askmail.search(store,p) if op=='askSearch' else askmail.analyze(store,p)
+    if op=='state':
+        if p.get('incremental'):
+            import fast
+            return fast.state(store,p)
+        return store.snapshot(compact=True)
+    if op=='detail': return store.detail(int(p['id']))
+    if op=='searchBody': return store.body_search(p['terms'])
+    if op=='exportSettings': return export_settings(store)
+    if op in ('previewSettings','importSettings'): return transfer(store,p['data'],op=='importSettings')
+    if op=='settings':
+        store.set('settings',p)
+        return True
+    if op=='register': return register(store,p)
+    if op=='forget': return store.forget(int(p['id']))
+    if op=='sync': return start_sync(store,p['ids'])
+    if op=='progress': return store.progress.snapshot()
+    if op=='fetch': return fetch_body(store,int(p['id']))
+    if op=='patchMany': return store.update_many(p['ids'],p['values'])
+    if op=='patch': return store.update(int(p['id']),p['values'])
+    if op=='draft': return draft(store,p)
+    if op=='discard':
+        from engine import check_edit
+        with store.edit_lock:
+            check_edit(store,p)
+            with store.db() as c: c.execute("delete from message where box='draft' and uid=?",(p['key'],))
+        return True
+    if op=='send': return deliver(store,p)
+    if op=='import': return store.ingest(decoded(p['data']))
+    if op=='file':
+        n,content=store.attachment(int(p['id']),int(p['index']))
+        return dict(name=n,data=encoded(content))
+    if op=='ollama': return ollama(p)
+    if op=='calendar': return calendar(store,p)
+    if op=='ping': return True
+    raise Problem('Unknown operation.')
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self,*a): pass
+    def reply(self,status,data=b'',mime='application/json'):
+        self.send_response(status)
+        self.send_header('Content-Type',mime)
+        self.send_header('Content-Length',str(len(data)))
+        self.send_header('Cache-Control','no-store')
+        self.send_header('Referrer-Policy','no-referrer')
+        self.send_header('X-Content-Type-Options','nosniff')
+        self.send_header('Cross-Origin-Resource-Policy','same-origin')
+        self.send_header('Content-Security-Policy',"default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; connect-src 'self'; img-src data: https:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+        self.end_headers()
+        if data: self.wfile.write(data)
+    def do_GET(self):
+        if self.headers.get('Host')!=self.server.addr: return self.reply(403)
+        if self.path=='/':
+            return self.reply(200,(BASE/'index.html').read_bytes(),'text/html; charset=utf-8')
+        if self.path=='/ui.js':
+            return self.reply(200,(BASE/'ui.js').read_bytes(),'application/javascript; charset=utf-8')
+        return self.reply(404)
+    def do_POST(self):
+        host=self.server.addr
+        if self.path!='/api' or self.headers.get('Host')!=host or self.headers.get('Origin')!='http://'+host or not secrets.compare_digest(self.headers.get('X-Folio',''),self.server.key):
+            return self.reply(403)
+        if self.headers.get_content_type()!='application/json': return self.reply(415)
+        self.server.last=time.monotonic()
+        try:
+            n=int(self.headers.get('Content-Length','0'))
+            check(0<n<=46*MIB,'Request size outside limits.')
+            p=json.loads(self.rfile.read(n))
+            op=p.pop('opName')
+            if op=='quit':
+                self.reply(200,b'{"result":true}')
+                self.server.stop.set()
+                return
+            result=dispatch(self.server.store,op,p)
+            data=dumps(dict(result=result)).encode()
+        except Exception as e:
+            data=dumps(dict(error=err(e))).encode()
+        self.server.last=time.monotonic()
+        self.reply(200,data)
+
+def create(directory):
+    directory.mkdir(exist_ok=True,parents=True,mode=0o700)
+    srv=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+    srv.addr='127.0.0.1:'+str(srv.server_port)
+    srv.key=secrets.token_urlsafe(32)
+    srv.store=Store(directory/'mail.db')
+    srv.stop=threading.Event()
+    srv.last=time.monotonic()
+    return srv
+def run():
+    data=Path(os.environ['LOCALAPPDATA'])/'Folio' if os.name=='nt' else Path.home()/'.local/share/folio'
+    data.mkdir(exist_ok=True,parents=True,mode=0o700)
+    with open(data/'instance.lock','a+b') as handle:
+        if os.name=='nt':
+            import msvcrt
+            handle.seek(0)
+            try: msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
+            except OSError:
+                (data/'reopen').touch()
+                return
+        srv=create(data)
+        recovery.daily(srv.store)
+        backup_check=time.monotonic()
+        threading.Thread(target=srv.serve_forever,daemon=True).start()
+        url='http://'+srv.addr+'/#'+srv.key
+        print('Folio 0.12  |  Local mail engine running. Keep this window open.')
+        print('Use Settings > Quit Folio when finished. Ctrl+C also stops the server.')
+        try:
+            browser=None
+            if os.name=='nt':
+                for folder in ('ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA'):
+                    for prog in ('Microsoft/Edge/Application/msedge.exe','Google/Chrome/Application/chrome.exe'):
+                        path=Path(os.environ.get(folder,'C:/Program Files'))/prog
+                        if path.is_file():
+                            browser=path
+                            break
+                    if browser: break
+            def show():
+                if browser:
+                    subprocess.Popen([str(browser),'--app='+url,'--window-size=1440,940','--no-first-run'])
+                else: webbrowser.open(url)
+            signal=data/'reopen'
+            signal.unlink(missing_ok=True)
+            show()
+            while not srv.stop.wait(1):
+                if time.monotonic()-backup_check>3600:
+                    backup_check=time.monotonic()
+                    recovery.daily(srv.store)
+                if signal.exists():
+                    signal.unlink(missing_ok=True)
+                    srv.last=time.monotonic()
+                    show()
+                if time.monotonic()-srv.last>300 and not srv.store.progress.snapshot()["running"]: break
+        except KeyboardInterrupt: pass
+        finally:
+            srv.shutdown()
+            srv.server_close()
+if __name__=='__main__': run()

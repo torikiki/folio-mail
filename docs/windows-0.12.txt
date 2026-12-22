@@ -1,0 +1,353 @@
+FOLIO    0.12                                      Windows x64 • package guide
+────────────────────────────────────────────────────────────────────────────
+
+UPDATING FROM 0.3, 0.4, 0.5.x, 0.6, 0.7, 0.8, 0.9, 0.10 OR 0.11 ON THE SAME PC
+
+Use Settings > Quit Folio in the previous version before launching 0.12.
+Extract the new ZIP into a separate folder. Open Start Folio.cmd. The new
+build uses the same profile at %LOCALAPPDATA%\Folio under your Windows
+account. Session-only passwords must be entered again. If the previous
+version is still running, Windows may simply reopen that version.
+
+TWO-WAY SYNC IN 0.12
+
+0.12 includes 0.11. Install 0.12 directly. Keep the 0.10 folder separate.
+Back up your profile before trying a new release. Close the older app first.
+Do not alternate versions on a profile with two-way sync enabled.
+
+1. In Settings > Backups, verify that a backup completed or use Back up now.
+2. Open Settings > Accounts, choose one mailbox and enable Two-way IMAP sync.
+   Review the optional draft copies setting separately. Choose Test & save.
+   Enter a session password if needed. No test email is sent.
+3. Check one nonessential message in webmail. Flag it in Folio. Wait for sync,
+   then verify the flag on the phone or in webmail. Unflag it there and refresh
+   Folio. Next try Archive and Move to inbox. Test Trash with disposable mail.
+4. Send yourself a fresh test with two small attachments. Confirm the recipient
+   and files, then check for one copy in webmail Sent. Check Settings > Outbox
+   before acting on a delivery error. Do not retry an uncertain submission.
+
+What changes
+
+• Enabling two-way sync starts from server read and flag status. Old local
+  read and flag overrides are cleared. Previous local folder moves stay local.
+  No past Archive or Trash action is uploaded. Only new actions are queued.
+• New Read, Unread and Flag actions use IMAP flags. Archive, Trash, Inbox and
+  custom folder moves require IMAP MOVE. Select additional folders in Accounts.
+  Use More or right-click > Move to folder for a synced custom folder in the
+  same account. Select multiple messages first for a bulk move. Regular mail
+  is never permanently purged by Folio. Server Trash retention still applies.
+• The server must have a unique matching destination. Common English and
+  Italian names and server-designated special folders are recognized. Sent,
+  Trash and Archive are selected automatically where detected. Folio does
+  not create missing special folders. Without MOVE, moves stay pending.
+• Check Settings > Sync activity for failures and Settings > Pending sync
+  for queued actions and Sent copies. Pending flags and moves persist across
+  restarts. Cancel change removes a queued request. Actions already applied
+  on the server can still be reflected on the next sync. Disabling two-way
+  sync stops outgoing changes and cancels pending uploads for that mailbox.
+• SMTP sends only after confirmation. Folio checks for the exact Message-ID
+  in Sent before adding a copy. Interrupted uploads are checked without a
+  blind retry. Providers that delay or rewrite Sent copies can still cause
+  duplicates. Never send a second email just to fix a missing Sent copy.
+• Optional server drafts need UIDPLUS and a recognized Drafts folder.
+  This uploads unfinished text, Bcc and attachments with your account.
+  Folio uploads a new revision before retiring its previous verified copy.
+  Replacement and discard target only Folio's own known draft UID. No global
+  expunge is used. Other clients' drafts are viewable when the folder is
+  selected. Edit a draft in one app only. Edits and sends from a phone do
+  not merge back into an existing local draft. Disabling copies leaves
+  previously uploaded drafts in webmail. Check those copies manually.
+• Labels, snoozes, pins and imported .eml messages stay local. Calendar
+  remains read-only. Restoring a 0.12 backup disables two-way writes and
+  drops queued operations to prevent old actions from being replayed.
+• Inbox IDLE runs on supported two-way accounts while Folio is open.
+  Selected folders also refresh every two minutes. Server capability and
+  session limits can affect timing. CONDSTORE reduces metadata requests on
+  supported servers. UID lists still reconcile deletions. The first long
+  text search may take longer while SQLite builds a temporary trigram index.
+  The index is rebuilt on demand each session. A scan is used if unavailable.
+
+RELIABILITY FROM 0.11
+
+Reopened attachments are captured before an autosave rewrites the draft.
+Review filenames before sending. Reattach files from originals if you edited
+a draft in 0.10 and suspect its contents already changed. Autosave runs after
+650 ms of inactivity and when the window is hidden. Reopen Drafts after a
+crash. Changes since the last successful save can still be lost. Conflicting
+edits in a second window are rejected. Keep the editor open if a save fails.
+
+Settings > Outbox shows submission status and refused recipients. Failed
+submissions can be retried manually from Drafts. Unknown submissions stay
+locked to avoid duplicates. Check with the recipient before composing a new
+message. Nothing is sent on a timer or automatically retried.
+
+Settings > Backups shows the folder and lets you create a manual snapshot.
+The running app creates one full local snapshot per day and keeps two daily
+copies. Manual copies are retained. The next backup needs approximately one
+database worth of free space plus 256 MiB. Check the panel for failures.
+The copies include private mail, attachments, settings and protected saved
+credentials. They survive account removal. Keep them private and remove
+unneeded copies yourself. A second disk is needed for disk failure protection.
+
+To recover, quit all Folio windows via Settings > Quit Folio. In
+%LOCALAPPDATA%\Folio move mail.db, mail.db-wal and mail.db-shm (when present)
+to a separate safety folder. Copy one verified .db file from Backups into
+the profile as mail.db. Keep the original backup. Start Folio, check the
+restored drafts and account settings. A snapshot can predate a send. Check
+delivery separately before sending a recovered draft.
+
+SELECTING EMAILS
+
+Click one email, then Shift-click another to select the range in either
+direction. Shift + Up or Down adjusts the range. Ctrl-click adds or removes
+individual messages. Esc returns to one message. Changing the folder, filter
+or sort order resets the selection. Expand a conversation first to include
+its individual replies. A collapsed conversation represents one message.
+
+Use the selection panel or right-click a highlighted message to mark read
+or unread, flag, label, archive, move to Inbox or move to Trash. Two-way accounts also apply these actions on the server except labels. Moving multiple messages to Trash requires confirmation.
+
+AI SMART VIEWS
+
+Choose a mailbox or All accounts. Click Order requests, Unread invoices,
+Quotes (30 days) or Deliveries this week. Each click searches the current
+downloaded mail again. To save your own question, click + beside AI Smart
+Views or type in Search and press Enter. Choose Save view and name it.
+Reopen a saved question to remove it. Saved questions stay on this PC and
+apply to whichever mailbox is selected. Removing a view leaves mail intact.
+
+Examples
+  Unread invoices from Marco last month
+  Preventivi con allegati negli ultimi 30 giorni
+  Flagged emails with PDF attachments
+  Chi mi ha chiesto di fare un ordine?
+
+Use quotes around a full sender name. Dates use your PC calendar. Weeks
+start on Monday. Last N days includes today. PDF checks filenames.
+Filters and common topics use rules, so check the displayed filters and
+try shorter wording when needed. Qwen expansion is optional and applies
+to the current search only. Summaries use the existing Local AI settings.
+
+ASK MAIL
+
+Click the sparkle beside Search or press Ctrl Shift K. Choose the active
+mailbox or All accounts before opening Ask mail. Enter a question such as
+"Who last asked me to place an order?" or "Chi mi ha chiesto di ordinare?".
+A search can find Italian and English wording across subjects and folders.
+Order requests use phrase rules and can be missed or wrongly classified.
+All matches also shows status messages and Sent mail. Click an excerpt or a
+related reply to open it. Click the sparkle again to return to the results.
+
+Search uses downloaded message text, subjects and senders. It ignores common
+quoted histories, Trash, drafts, header-only mail and attachment contents.
+Common topics have built-in bilingual terms. For other phrasing, Expand
+search with AI asks your configured Ollama model for additional keywords.
+
+For a summary in the language of your question use Settings > Local AI and
+enter the name of a downloaded Ollama model such as qwen3.5:9b. Ask mail
+automatically passes the question, up to eight matches per page, sender and
+date metadata and short excerpts from linked messages to that model. Use a
+locally installed model for private work mail. Review the numbered sources
+before acting. A summary covers only the current page and can contain errors.
+No model is required for basic matching. No automatic orders or sending.
+
+FOLDERS AND CONVERSATIONS
+
+Expand nested folders with the chevron. Press + beside Folders to create
+one at the top level, or select a parent first. Right-click a custom folder
+to manage it. Use Refresh to update the server list and separator on older
+profiles. Select additional folders for sync in Accounts. Only confirmed,
+empty custom folders without children can be deleted. Server permissions
+apply. Mail sync must finish before changing server folders.
+
+Mail folders group matching subjects per account, ignoring common reply
+and forward prefixes. Unrelated mail with identical subjects may group.
+The unfiltered Inbox includes matching Sent mail. Click a group to see
+individual messages and click a message to read or reply to it. Quoted text
+inside the original email stays intact. Search shows individual results.
+People groups likely personal Inbox messages by sender per account and
+filters mailing lists and common automated addresses using simple rules.
+
+TRANSPARENT SIGNATURES
+
+Folio leaves signature backgrounds transparent. Existing drafts retain
+their saved formatting. The repository includes an example signature only.
+Saved account signatures are stored in the local profile. External logo URLs
+can require network access. Preview your signature before sending.
+
+MAIL HISTORY AND FOLDERS
+
+In Settings > Accounts, select your mailbox. Set Sync depth to Sync all mail
+to download the full history of the selected folders. Enable Sync all folders
+to include every selectable folder, including future folders, Spam and Trash.
+Use either option independently or both together. Choose Test & save.
+The first full sync can take hours and use significant local disk space.
+Messages over 32 MiB show headers only. Changing back to a smaller depth
+keeps previously downloaded mail. Allow time on the first launch for Folio
+to index the existing cache.
+
+SYNC PROGRESS
+
+The top bar appears during automatic and manual sync. Click it for details.
+Click the bottom-left status or Settings > Sync activity to see the last run
+in this session. The refresh icon starts a new sync.
+
+Folio first counts new messages across unlocked accounts and selected
+folders. The download percentage reflects completed attempts in this run.
+Previously cached messages only need metadata checks, shown separately.
+The figure includes headers for large messages. Open one to download its
+body if within the size limit. After two successful downloads, Folio estimates remaining download time
+from the average and recent time per message. Network speed, message size and
+extra server checks can change the total time. The estimate pauses if no
+progress is made for 12 seconds. Check sync lists errors and skipped messages.
+
+MOVE SETTINGS TO ANOTHER COMPUTER
+
+1. On the old PC, open 0.12. Choose Settings > Move settings > Export settings.
+   Save the dated JSON file and transfer it privately along with this app ZIP.
+2. On the new Windows PC, extract the ZIP, start Folio, then use Settings >
+   Move settings > Import. Select the JSON file, review the account list and
+   server names, then select Import settings.
+3. Under Settings > Accounts, open each imported profile, verify its servers,
+   enter the password locally and choose Test & save. For imported CalDAV
+   profiles use Settings > Calendars > Reconnect, verify the URL and enter
+   the password. Install any local Ollama model separately.
+
+Copying only the application folder moves the program. The settings file
+moves display preferences, saved panel sizes, label definitions, custom
+searches, model name, signatures, account servers, folder selection and
+eligible CalDAV profiles. Existing account profiles are preserved. Matching
+label or view preferences can be updated. Calendars with credentials or
+queries in their URLs are omitted. The file is unencrypted and may contain
+personal information and private calendar addresses. Keep it private.
+No passwords, cached messages, attachments, imported events, local drafts,
+flags, snoozes or message-level changes are included. Mail available on the
+server downloads again. Keep the original PC profile for local-only data.
+
+Right-click an email in the message list to open Folio actions. Right-click
+a selection or editable field for normal browser copy and paste controls.
+This release still uses Edge app mode with a Chrome or browser fallback.
+
+GET STARTED
+
+1. Extract the complete ZIP to a normal folder. Keep app, runtime and vendor
+   next to Start Folio.cmd. Double-click Start Folio.cmd. No pip or admin
+   installation is needed. Leave its console open while you use Folio.
+2. Select Connect account. Choose Domino or enter server details. Enter your
+   email address and password on your computer. Leave Login blank when your
+   login matches the email. Start with the latest 100 messages.
+3. Select Test & save. This signs into IMAP and, if provided, SMTP without
+   sending a message. The inbox then syncs. For receive-only access, first
+   clear the SMTP field. No credentials are included in this package.
+4. To add Sent or other folders, open Settings > Accounts, select your profile,
+   tick folders, then Test & save again. To add a different provider, select
+   Other before entering credentials. Check both hostnames before connecting.
+
+Optional Domino preset
+IMAP   mail.domino.it                 143   STARTTLS required
+SMTP   smtp01.dominonetwork.net        465   TLS from connection start
+
+Folio tries encrypted IMAP on 993 if 143 cannot offer STARTTLS. It will not
+send a password over a plaintext session. The provider may require a separate
+app password. OAuth-only accounts are not supported. Changing a host or login
+requires a new profile. SMTP 587 requires STARTTLS.
+
+WITHOUT AN ACCOUNT
+
+Use Import .eml to read exported mail files offline. Import duplicates with
+identical bytes are merged. Local drafts can be written without a mailbox.
+Select a configured SMTP address in From to enable sending. Opening app/index.html directly does not start Folio.
+
+WORKING WITH MAIL
+
+• Use the account switcher for a single inbox or All accounts. Drag either
+  divider to resize. Double-click a divider to reset it. Settings controls
+  text size, sender avatars and row density. The footer arrow refreshes mail.
+• Ctrl K searches cached messages. Combine from:anna, subject:"winter sale",
+  filename:pdf, has:attachment, is:flagged, is:unread, before:2027-01-01,
+  after:2026-12-01 and ordinary words. A plus beside Views saves a search.
+• Up/down navigates. C composes, R replies, F forwards and E archives.
+  Drop attachments into the composer. Drafts autosave locally after a pause.
+  Press Send to review the real recipients and confirm a real SMTP submission.
+  Sending creates a local Sent copy. Check Bcc, reply-all and the From account.
+  An ambiguous delivery is never retried automatically. Check with your mail
+  provider before sending another copy.
+• Needs attention and Newsletters use simple rules. Waiting for reply uses
+  cached sent mail and reply headers. Sent and Inbox should both be selected.
+  Click a subject with a count to expand or collapse its messages. Pin, Mute and Label are per message. Mute hides the
+  message from Needs attention. Snoozes return when Folio runs again.
+• Threads show the latest message first. File tiles appear above each message.
+  Click a file tile to download. Treat all email attachments as untrusted.
+• Embedded images appear automatically. Load external images enables HTTPS
+  images for the selected message. The sender may learn that you opened it.
+  More > Plain text switches to text.
+• In Settings > Accounts, paste your signature or select Use example signature.
+  Replace the example text. Select Preview, then Test & save.
+
+CALENDAR AND AI
+
+Folio starts with the mail host over HTTPS and tries standard CalDAV
+discovery followed by a Zimbra DAV mailbox lookup if needed. If a link
+points to a new host or port, open Calendar > Review server. Verify both
+with your provider before choosing Allow and sync. This allows Folio to
+send your existing mailbox username and password to that host over HTTPS.
+Folio checks the TLS certificate. Each new host and port combination needs
+separate approval. A server link using HTTP is tried over HTTPS only.
+Folio retries the old unsupported-address warning on startup for unlocked
+mailboxes. To retry manually, use Calendar > Settings > Find calendars.
+
+Not now pauses the prompt. Under Calendar > Settings you can approve later,
+revoke access or choose Find calendars to retry. Approvals are local to the
+mailbox and reset when you save the account again. Revoke stops automatic
+access. Remove any separate manual connections independently.
+Advanced settings > Connect manually accepts a collection URL and login.
+Disable discovery in the mailbox settings if you only want manual setup.
+Calendar sync runs on connection, on startup, every five minutes and when
+viewing a month.
+Use the calendar refresh icon to force a check. Calendars are read-only,
+use Europe/Rome time and support one .ics import alongside CalDAV. Session-
+only credentials must be entered again after restarting.
+
+Settings > Local AI accepts an installed local Ollama model name. Start Ollama
+separately. The sparkle in the toolbar summarises, the sparkle beside Reply
+creates a draft, and the composer sparkle rewrites. Requests go to loopback
+port 11434 only when invoked. Choose a local model, review generated text,
+and never rely on it for unsupervised actions. No cloud API keys are needed.
+
+DATA AND LIMITS
+
+The Windows package includes a private Python 3.14.11 runtime and source.
+Edge runs the approved interface in an app window, with a browser fallback.
+The backend binds only to 127.0.0.1 on a random port. Do not share the launch
+URL. Settings > Quit Folio stops the backend. Closing the window alone stops it
+after about five minutes of inactivity. Relaunching can reopen the window.
+
+Cache location is %LOCALAPPDATA%\Folio. Mail, drafts, attachments and event
+data are stored in an unencrypted SQLite database. Use your private Windows
+profile. Remember password is optional and uses per-user Windows DPAPI.
+Otherwise the password stays in memory for the session. Settings > Accounts >
+Remove deletes that local profile and its cached mail and drafts. Folder creation and deletion affect the server. Two-way message sync is opt-in per account.
+
+Sync checks selected folders every two minutes while open. It fetches up to
+the selected recent-message depth per folder, keeps older cached messages and
+reconciles server removals. A server UID validity reset rebuilds that folder.
+This cache is not a permanent archive. With a limited depth, messages over
+2 MiB and those beyond a per-folder download budget are initially saved as
+headers. With Sync all mail, Folio downloads full messages up to 32 MiB.
+Outgoing attachments are limited to 20 MiB combined. Providers may set lower
+limits. Search covers downloaded text and filenames, not attachment contents.
+
+This is a development build. Keep your normal mail client in place while you
+test. No external delivery, real mailbox, Windows desktop or live CalDAV
+service was used during development. TLS and SMTP tests use local fixtures.
+
+ENGINEERING
+
+Source is in app. Local tests are in tests. With Python available, run
+python -B -m unittest discover -s tests
+node tests/selection.cjs
+node tests/attachments.cjs
+node tests/sync_ui.cjs
+The TLS fixture needs the openssl command. The optional interface test uses Node 22+ and jsdom 26.
+The runtime license is in runtime/LICENSE.txt. Vendor package metadata and
+licenses are under vendor. Inter and Lucide credits are in app/index.html.

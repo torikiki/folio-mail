@@ -1,0 +1,127 @@
+// Optional integration test. Requires Node 22+, jsdom 26 and Python.
+const {JSDOM}=require('jsdom'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),cp=require('child_process')
+const app=path.resolve(__dirname,'../app')
+const child=cp.spawn(process.env.PYTHON||'python',['-B','-u','-c',[
+'import folio,tempfile','from pathlib import Path','tmp=tempfile.TemporaryDirectory()','s=folio.create(Path(tmp.name))',
+'print(s.addr,s.key,flush=True)','s.serve_forever()'].join('\n')],{cwd:app,stdio:['ignore','pipe','inherit']})
+const wait=ms=>new Promise(r=>setTimeout(r,ms))
+let count=0
+async function test(line){
+ const [addr,key]=line.trim().split(' '),url='http://'+addr
+ const dom=new JSDOM(fs.readFileSync(path.join(app,'index.html'),'utf8'),{url:url+'/#'+key,runScripts:'outside-only'})
+ const w=dom.window,errors=[]
+ w.HTMLElement.prototype.scrollIntoView=()=>{}
+ w.confirm=()=>true
+ w.addEventListener('error',e=>errors.push(String(e.error)))
+ w.fetch=async (u,o)=>{assert.equal(u,'/api');count++;return fetch(url+u,{...o,headers:{...o.headers,Origin:url}})}
+ const post=async data=>(await (await w.fetch('/api',{method:'POST',headers:{'X-Folio':key,'Content-Type':'application/json'},body:JSON.stringify(data)})).json()).result
+ const $=sel=>w.document.querySelector(sel),waitFor=async(f)=>{for(let n=0;n<150;n++){if(f())return;await wait(20)}throw Error('Missing '+f+': '+w.document.body.textContent.slice(0,800))}
+ const click=a=>{const el=$('[data-act="'+a+'"]');assert(el,a);el.click()}
+ const ui=fs.readFileSync(path.join(app,'ui.js'),'utf8').replace('async function start(){','window.drain=()=>pending;window.tmpl=companyTemplate;window.markup=formatted;window.sig=signatureMarkup;window.composeData=composeData;window.showJob=drawProgress;async function start(){')
+ try{
+ w.eval(ui)
+ await waitFor(()=>$('.welcome'))
+ const job={job:'test',phase:'downloading',running:true,total:100,done:28,added:28,account:'A',folder:'Inbox',checked:100,checks:100,scanned:1,folders:1,alerts:[],bytes:4980000,elapsed:12,eta:36,headers:0,skipped:0}
+ w.showJob(job)
+ assert.equal($('#syncMeter').hidden,false)
+ assert($('#syncMeter').textContent.includes('28%'))
+ assert($('#syncMeter').textContent.includes('36s left'))
+ click('syncInfo');assert($('#syncDetails').textContent.includes('72'))
+ w.showJob({...job,eta:null,quiet:15})
+ assert($('#syncMeter').textContent.includes('Waiting for server'))
+ w.showJob({...job,phase:'complete',done:100,added:100,running:false,finished:Date.now()})
+ assert.equal($('#syncMeter').hidden,true)
+ assert($('#syncDetails').textContent.includes('Sync complete'));click('close')
+ click('settings');click('portable')
+ const transfer=await post({opName:'exportSettings'})
+ assert.equal(transfer.format,'Folio settings')
+ transfer.settings.appearance.density='Dense'
+ const picker=$('#transferFile')
+ Object.defineProperty(picker,'files',{value:[{size:512,text:async()=>JSON.stringify(transfer)}]})
+ picker.dispatchEvent(new w.Event('change'))
+ await waitFor(()=>$('[data-act=applySettings]'))
+ click('applySettings')
+ await waitFor(()=>$('.modal h2')?.textContent==='Settings imported')
+ assert(w.document.body.classList.contains('tight'))
+ click('close')
+ click('setup')
+ assert.equal($('#name').value,'')
+ assert.equal($('#host').value,'')
+ assert.equal($('#smtp').value,'')
+ click('domino');assert.equal($('#host').value,'mail.domino.it');assert.equal($('#port').value,'143');assert.equal($('#smtpPort').value,'465');assert.equal($('#password').value,'')
+ assert.equal($('#limit option[value="0"]').textContent,'Sync all mail · no date limit')
+ $('#allFolders').click();assert($('#allFolders').checked);assert($('#autoCal').checked)
+ click('companySig')
+ assert.equal($('#signaturePreview strong').textContent,'Your name')
+ assert.equal($('#placeholderNote').hidden,false)
+ assert.equal($('#signaturePreview img'),null)
+ // Exercise embedded images without shipping a real signature.
+ const pixel='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+ const sample=w.tmpl+'<a href="tel:+12025550123"><img src="'+pixel+'" width="12" alt="Example"></a>'
+ $('#signature').value=sample
+ click('previewSig')
+ assert.equal($('#signaturePreview a[href^="tel:"] img').src,pixel)
+ assert.equal($('#signaturePreview img').width,12)
+ assert(w.markup('<img src="https://other.invalid/private.png" onload="bad()">',{id:4}).includes('Load external images'))
+ assert(!w.markup('<img src="https://other.invalid/private.png">',{id:4}).includes('src='))
+ click('other');assert.equal($('#host').value,'');click('close')
+ click('compose')
+ $('#body').innerHTML=w.sig(sample.replaceAll('><','>\n   <'))
+ assert.equal(w.getComputedStyle($('#body table')).whiteSpace,'normal')
+ assert(!/>\s*\n\s*</.test($('#body').innerHTML))
+ const outbound=await w.composeData()
+ assert.equal((outbound.html.match(/<img /g)||[]).length,1)
+ assert.equal((outbound.html.match(/src="data:image/g)||[]).length,1)
+ assert(outbound.html.includes('border-top:2px solid #718096'))
+ assert(!outbound.html.includes('background-color'))
+ assert(!w.sig('<html><head><title>TestTitle</title></head><body>'+w.tmpl+'</body></html>').includes('TestTitle'))
+ $('#title').value='Autumn';$('#body').textContent='Test';click('save')
+ await waitFor(()=>$('.entry')&&$('h1')?.textContent==='Autumn')
+ assert.equal((await post({opName:'state'})).messages[0].folder,'Drafts')
+ click('edit');click('discard');await waitFor(()=>!$('.modal')&&!$('.entry'))
+ const raw='From: User <person@example.test>\r\nMessage-ID: <test@example.test>\r\nTo: me@demo.test\r\nSubject: <b>News</b>\r\n\r\nReview? <script>bad</script>'
+ await post({opName:'import',data:Buffer.from(raw).toString('base64')})
+ await post({opName:'import',data:Buffer.from(raw.replace('User','Person').replace('test@example.test','b@example.test').replace('Subject: ','Subject: Re: ')).toString('base64')})
+ click('settings');click('size:Standard');click('close')
+ assert.equal((await post({opName:'state'})).messages.length,2)
+ await w.drain()
+ const next=new JSDOM(fs.readFileSync(path.join(app,'index.html'),'utf8'),{url:url+'/#'+key,runScripts:'outside-only'})
+ const t=next.window;t.fetch=w.fetch;t.HTMLElement.prototype.scrollIntoView=()=>{}
+ t.addEventListener('error',e=>errors.push(String(e.error)));t.eval(ui)
+ const sel=q=>t.document.querySelector(q),act=a=>{let el=sel('[data-act="'+a+'"]');assert(el,a);el.click()}
+ try{
+ await waitFor(()=>sel('h1')?.textContent==='Re: <b>News</b>')
+ assert(!sel('main script'));assert(!sel('h1 b'))
+ assert.equal(sel('.threadnum').textContent,'2')
+ assert(sel('.thread').firstElementChild.matches('article.message'))
+ act(sel('.entry').dataset.act)
+ assert.equal(t.document.querySelectorAll('.childMail').length,2)
+ act(t.document.querySelectorAll('.childMail')[1].dataset.act)
+ assert.equal(t.document.querySelectorAll('article').length,1)
+ act('view:People');assert.equal(t.document.querySelectorAll('.entry:not(.childMail)').length,1)
+ act('view:Inbox')
+ const menuEvent=new t.MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:240,clientY:120})
+ sel('.entry').dispatchEvent(menuEvent);assert(menuEvent.defaultPrevented)
+ assert.equal(sel('#menu').style.display,'block')
+ sel('#menu [data-act="flag"]').click()
+ act('view:Flagged');assert(sel('.entry'))
+ act('reply');assert.equal(sel('#to').value,'person@example.test');act('close')
+ act('view:Inbox');act('snooze');act('wake:hour');act('view:Snoozed');assert(sel('.notice'))
+ act('mode:1');await waitFor(()=>sel('.calendar'));act('calendar');await waitFor(()=>sel('#calName'));act('close');act('mode:2');assert(sel('.contact'));act('mode:0')
+ await t.drain()
+ const snap=await post({opName:'state'})
+ assert(snap.messages.some(m=>m.folder==='Snoozed'))
+ const testMail='Subject: Test PDF\r\nFrom: a@example.test\r\nContent-Type: multipart/mixed; boundary=example\r\n\r\n--example\r\nContent-Type: text/plain\r\n\r\nRead the document\r\n--example\r\nContent-Type: application/pdf\r\nContent-Disposition: attachment; filename=test.pdf\r\n\r\nPDF\r\n--example--'
+ await post({opName:'import',data:Buffer.from(testMail).toString('base64')})
+ const u=new JSDOM(fs.readFileSync(path.join(app,'index.html'),'utf8'),{url:url+'/#'+key,runScripts:'outside-only'})
+ try{
+ u.window.fetch=w.fetch;u.window.eval(ui)
+ await waitFor(()=>u.window.document.querySelector('article .files + .copy'))
+ await u.window.drain();await wait(100)
+ }finally{u.window.close()}
+ assert.deepEqual(errors,[])
+ }finally{t.close()}
+ }finally{w.close()}
+ console.log('PASS · DOM and SQLite integration · '+count+' local API requests')
+}
+child.stdout.once('data',d=>test(d.toString()).catch(e=>{console.error(e);process.exitCode=1}).finally(()=>child.kill()))

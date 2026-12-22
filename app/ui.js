@@ -1,0 +1,1444 @@
+(()=>{
+'use strict'
+const apiKey=location.hash.slice(1)||sessionStorage.getItem('folio-token')||''
+if(location.hash){sessionStorage.setItem('folio-token',apiKey);history.replaceState(null,'','/')}
+const accounts=['All accounts'],addresses=[''],team=[],mail=[]
+const palette=[['#383551','#c2b9f1'],['#253e39','#93cdbb'],['#433431','#edb29e'],['#293850','#a2c2eb'],['#423047','#dbaddb'],['#3c3a2a','#d7c78d']]
+const labels={'Work':'#ac97e8','Projects':'#7abfaf','Orders':'#dca66e','Finance':'#7ca9e3'}
+let plainOnly=false
+let boxes=[],options={},windows=false,syncing=false,statusText='Local',folderNames={},calendarSeq=0
+let saving=false,dirty=false,autoTimer,pending=Promise.resolve()
+async function api(opName,data={}){
+ let res
+ try{res=await fetch('/api',{method:'POST',headers:{'Content-Type':'application/json','X-Folio':apiKey},body:JSON.stringify({...data,opName})})}
+ catch{throw Error('The local engine stopped. Open Start Folio again.')}
+ if(!res.ok)throw Error('Session expired. Reopen Folio from the launcher.')
+ const r=await res.json();if(r.error)throw Error(r.error);return r.result
+}
+const pretty=k=>folderNames[k]||k
+const localKey=d=>d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate()
+const bytes=n=>n<1024?n+' B':n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB'
+const box=i=>boxes.find(a=>a.id===i)
+const byID=id=>mail.find(m=>m.id===+id)
+const delay=t=>new Promise(resolve=>setTimeout(resolve,t))
+
+const $=s=>document.querySelector(s), root=$('#app'), main=$('main'), side=$('aside'), nav=$('nav'), query=$('#query'),menu=$('#menu'),shade=$('#shade'),doc=document.documentElement
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+const icon=(n,cl='')=>`<svg class="i ${cl}" aria-hidden="true"><use href="#i${n}"/></svg>`
+const btn=(n,title,act,cl='')=>`<button title="${esc(title)}" aria-label="${esc(title)}" data-act="${esc(act)}" class="ic ${cl}">${icon(n)}</button>`
+const div='<span class="divider"></span>',grow='<span class="grow"></span>'
+const avatar=p=>{let [name,,,co,ic]=team[p],[bg,fg]=palette[team[p][2]];return `<span class="avatar" style="background:${bg};color:${fg}">${ic?icon(ic):esc(name.split(' ').slice(0,2).map(x=>x[0]).join(''))}</span>`}
+const mark=l=>l?`<span class="label" style="--color:${labels[l]}">${esc(l)}</span>`:''
+const folders={Inbox:'Inbox',Drafts:'FilePenLine',Sent:'Send',Snoozed:'Clock3',Archive:'Archive',Trash:'Trash2'}
+const views={'Needs attention':'Sparkles','Waiting for reply':'Hourglass',Flagged:'Flag',People:'Users',Newsletters:'Newspaper',Attachments:'Paperclip'}
+const custom={},modes=['Mail','Calendar','Contacts']
+let folder='Inbox',mode=0,acct=0,sel=0,filter='All mail',reverse=false,visible=[],expanded=new Set(),brief=false,toastTimer,activeDraft=null,src=null,month=new Date().getMonth(),year=new Date().getFullYear()
+let preferences={density:'Compact',size:'Small',faces:true}
+
+function apply(){
+ const {density,size}=preferences
+ document.body.classList.toggle('tight',density==='Dense')
+ document.body.classList.toggle('roomy',density==='Relaxed')
+ doc.style.setProperty('--size',size==='Standard'?'13px':size==='Extra small'?'11px':'12px')
+ doc.style.setProperty('--body',size==='Standard'?'14px':size==='Extra small'?'12px':'13px')
+
+}
+apply()
+const narrow=()=>window.innerWidth<=800
+document.body.classList.toggle('mini',innerWidth<=970)
+$('#toggle').innerHTML=btn('PanelLeft','Toggle sidebar','toggle')
+$('#askSlot').innerHTML=btn('Sparkles','Ask mail · Ctrl Shift K','askMail','accent')
+$('#glass').innerHTML=icon('Search','small')
+$('#settings').innerHTML=btn('Settings','Appearance and shortcuts','settings')
+const current=()=>mail.find(m=>m.id===sel)
+const put=(el,html)=>{el.innerHTML=html}
+query.title='Press Enter to ask a question. Try from:anna, has:attachment, filename:pdf, is:unread, after:2026-01-01 or an exact phrase in quotes.'
+function match(m,key,search=''){
+ if(acct&&acct!==m.acct)return false
+ if(key==='Ask mail'&&!search)return !!askState?.found?.has(m.id)
+ if(search||Object.hasOwn(custom,key)){
+  const q=(search||custom[key]).toLowerCase()
+  const tokens=q.match(/(?:[^\s"]+|"[^"]*")+/g)||[]
+  return tokens.every(raw=>{
+   const term=raw.replaceAll('"',''),j=term.indexOf(':'),k=term.slice(0,j),value=term.slice(j+1)
+   if(j>0){
+    if(k==='from')return (m.name+' '+m.address).toLowerCase().includes(value)
+    if(k==='to')return (m.recipients+' '+m.cc).toLowerCase().includes(value)
+    if(k==='subject')return m.title.toLowerCase().includes(value)
+    if(k==='filename')return m.files.some(([n])=>n.toLowerCase().includes(value))
+    if(k==='has'&&value==='attachment')return !!m.files.length
+    if(k==='is'&&value==='unread')return m.unread
+    if(k==='is'&&value==='flagged')return m.flag
+    if(k==='after'||k==='before'){const t=new Date(value+'T00:00:00').getTime();return k==='before'?m.stamp*1000<t:m.stamp*1000>=t}
+   }
+   m.index??=[m.title,m.body,m.address,m.name,m.recipients,m.cc,...m.files.map(f=>f[0])].join(' ').toLowerCase()
+   return m.index.includes(term)||(m.label||'').toLowerCase().includes(term)||(m.lazy&&m.body.length>=320&&bodyMatches(term,m.id))
+  })
+ }
+ if(Object.hasOwn(folders,key))return m.folder===key
+ if(['Trash','Drafts'].includes(m.folder))return false
+ switch(key){
+  case 'Needs attention':return m.needs&&!m.muted&&m.folder==='Inbox'
+  case 'Waiting for reply':return m.waiting&&m.folder==='Sent'
+  case 'Flagged':return m.flag
+  case 'People':return !m.out&&!m.news&&!/no.?reply|notifications?@/i.test(m.address)&&m.folder==='Inbox'
+  case 'Newsletters':return m.news
+  case 'Attachments':return m.files.length>0
+  default:return m.label===key
+ }
+}
+let treeNodes=[],openedGroups=new Set(),groups=new Map()
+function folderTree(){
+ treeNodes=[]
+ let out=''
+ const accounts=boxes.filter(b=>b.kind==='imap'&&(!acct||acct===b.id))
+ for(const b of accounts){
+  const root=new Map(),selected=new Set(b.selected)
+  for(const f of b.boxes||[]){
+   if(f.role||!selected.has(f.id))continue
+   const sep=f.sep??'/',parts=sep?f.name.split(sep):[f.name]
+   let children=root,node,path=''
+   for(const name of parts){
+    path+=sep+name
+    if(!children.has(name))children.set(name,{name,key:b.id+'|'+path,b,children:new Map()})
+    node=children.get(name);children=node.children
+   }
+   node.f=f
+  }
+  function draw(children,depth){
+   let html=''
+   for(const node of [...children.values()].sort((a,b)=>a.name.localeCompare(b.name))){
+    const i=treeNodes.push(node)-1,open=(options.openFolders||[]).includes(node.key),has=node.children.size>0
+    const id=node.f?'box:'+b.id+':'+node.f.id:''
+    html+=`<div class="treeLine" data-node="${i}" style="--indent:${Math.min(depth,6)*12}px">${has?btn(open?'ChevronDown':'ChevronRight',open?'Collapse':'Expand','fold:'+i):'<span class="space"></span>'}<button class="navrow ${id&&folder===id&&!mode?'on':''}" data-act="${id?'view:'+esc(id):'fold:'+i}" title="${esc(node.f?.name||node.name)}">${icon('Folder')}<span class="ell">${esc(node.name)}</span></button></div>`
+    if(has&&open)html+=draw(node.children,depth+1)
+   }
+   return html
+  }
+  out+=`<div class="section"><span class="ell">${accounts.length>1?esc(b.name):'Folders'}</span>${grow}${btn('Plus','Manage folders','folders:'+b.id,'small')}</div>`+draw(root,0)
+ }
+ return out
+}
+function folderDialog(i,target=''){
+ const b=box(i)
+ if(!b.unlocked){toast('Unlock this account in Settings first.');return}
+ modal('Folders · '+b.name,`<label><span>Parent or folder</span><select id="targetFolder"><option value="">Top level</option>${b.boxes.map(f=>`<option value="${esc(f.id)}" ${target===f.id?'selected':''}>${esc(f.name)}</option>`).join('')}</select></label>
+ ${textField('New folder','folderName','','Folder name')}
+ <p class="tip">Changes apply to your mail server on all devices. Only empty custom folders without subfolders can be deleted.</p>
+ <div class="flex">${button('Refresh','folderOp:refresh')}${button('Delete selected','folderOp:delete')}${grow}${button('Cancel','close')}${button('Create','folderOp:create',true)}</div>`)
+ const select=$('#targetFolder')
+ select.dataset.account=i
+ select.onchange=()=>{
+  const f=b.boxes.find(f=>f.id===select.value)
+  $('[data-act="folderOp:delete"]').disabled=!f||!!f.role||!!f.protected
+ }
+ select.onchange()
+}
+async function folderOp(op,el){
+ const field=$('#targetFolder'),account=+field.dataset.account,target=field.value,name=$('#folderName').value
+ if(op==='delete'&&!confirm('Delete “'+field.selectedOptions[0].textContent+'” from '+box(account).address+' on the mail server? This cannot be undone.'))return
+ const dialog=field.closest('.modal')
+ dialog.inert=true
+ try{
+  const created=await api('folders',{account,target,name,action:op,confirm:op==='delete'?target:''})
+  close();await reload()
+  if(created){
+   const f=box(account).boxes.find(f=>f.id===created)
+   if(f){
+    const sep=f.sep??'/',parts=sep?f.name.split(sep):[f.name]
+    let path='',open=new Set(options.openFolders||[])
+    for(const n of parts.slice(0,-1)){path+=sep+n;open.add(account+'|'+path)}
+    options.openFolders=[...open];persist();change(f.role||'box:'+account+':'+created)
+   }
+  }else if(folder.startsWith('box:')&&!folders[folder])change('Inbox')
+  toast(op==='create'?'Folder created':op==='delete'?'Folder deleted':'Folders refreshed')
+ }finally{dialog.inert=false}
+}
+function groupKey(m,people){
+ const subject=m.title.replace(/^(?:(?:re|r|rif|ris|fw|fwd|i|aw|sv|tr)(?:\[\d+\])?\s*:\s*)+/i,'').trim().replace(/\s+/g,' ').toLowerCase()
+ return JSON.stringify([m.acct,people?'sender':'subject',people?m.address.trim().toLowerCase()||m.id:subject&&subject!=='(no subject)'?subject:m.id])
+}
+
+
+function navigation(){
+ $('#modes').innerHTML=['Mail','CalendarDays','Users'].map((ic,i)=>btn(ic,modes[i],'mode:'+i,i===mode?'on':'')).join('')
+ const line=(k,ic)=>{
+ let n=['Inbox','Drafts','Needs attention','Waiting for reply','Snoozed'].includes(k)?mail.filter(m=>match(m,k)&&(k!=='Inbox'||m.unread)).length:0
+ return `<button class="navrow ${mode===0&&!query.value&&folder===k?'on':''}" data-act="view:${esc(k)}" title="${esc(pretty(k))}">${ic?icon(ic):`<i class="dot" style="--color:${labels[k]}"></i>`}<span class="ell">${esc(pretty(k))}</span>${grow}<span class="count">${n||''}</span></button>`}
+ const heading=(t,a)=>`<div class="section"><span>${t}</span>${grow}${btn('Plus','Add '+a,a,'small')}</div>`
+ const pos=nav.scrollTop
+ nav.innerHTML=`<div class="navhead"><button data-act="accounts">${icon('Layers')}<span class="ell">${esc(accounts[acct])}</span>${icon('ChevronDown')}</button>${btn('SquarePen','New message (C)','compose','compose')}</div>`+Object.keys(folders).filter(k=>!k.startsWith('box:')).map(k=>line(k,folders[k])).join('')+smartNav()+folderTree()+heading('Views','smart view')+Object.keys(views).map(k=>line(k,views[k])).join('')+heading('Labels','label')+Object.keys(labels).map(k=>line(k)).join('')+`<div class="foot"><button class="grow syncFoot" data-act="syncInfo" title="Sync details"><i class="dot ${syncing?'active':syncState.phase==='partial'?'warn':''}"></i><span class="ell">${esc(statusText)}</span></button>${btn("RefreshCw","Sync all unlocked accounts","sync",syncing?"spin":"")}${btn('Rows3','Display density','density')}</div>`
+ nav.scrollTop=pos
+}
+const pre=m=>m.body.slice(0,500).replace(/^Hi [^,]*,\s*/,'').replace(/\s+/g,' ')
+// IDs survive mailbox reloads. The anchor stays fixed when a range reverses.
+let anchor=null,picked=new Set()
+function clearRange(){anchor=null;picked.clear()}
+function selectTo(id,extend,add=false){
+ const end=visible.findIndex(x=>x.id===id)
+ if(end<0)return
+ if(anchor===null)anchor=sel
+ let start=visible.findIndex(x=>x.id===anchor)
+ if(start<0){anchor=id;start=end}
+ if(extend){
+  if(!add)picked.clear()
+  for(let n=Math.min(start,end);n<=Math.max(start,end);n++)picked.add(visible[n].id)
+ }else{
+  if(!picked.size)picked.add(sel)
+  if(picked.has(id)&&picked.size>1)picked.delete(id)
+  else picked.add(id)
+  anchor=id
+ }
+ sel=picked.has(id)?id:Array.from(picked).at(-1)
+ if(!picked.has(anchor))anchor=sel
+ expanded.clear();brief=false;render()
+ side.querySelector('.chosen[data-act="read:'+sel+'"],.chosen[data-act="bundle:'+sel+'"]')?.scrollIntoView({block:'nearest'})
+}
+function movable(rows){
+ const b=box(rows[0]?.acct)
+ if(!b?.twoWay||!rows.every(r=>r.remote&&r.acct===b.id&&!r.wake&&r.folder!=='Drafts'))return []
+ return b.boxes.filter(f=>!f.role&&b.selected.includes(f.id)).map(f=>[''+f.name,'customMove:box:'+b.id+':'+f.id,'Folder'])
+}
+function moveOption(rows){
+ return movable(rows).length?[['Move to folder…','chooseMove','Folder']]:[]
+}
+function bulkOptions(){
+ const rows=visible.filter(m=>picked.has(m.id))
+ const options=[['Mark read','bulk:read','MailOpen'],['Mark unread','bulk:unread','Mail'],
+  rows.every(m=>m.flag)?['Remove flags','bulk:unflag','Flag']:['Flag','bulk:flag','Flag'],
+  ['Label','bulk:label','Tag'],...moveOption(rows)]
+ if(!rows.every(m=>m.folder==='Archive'))options.push(['Archive','bulk:Archive','Archive'])
+ if(rows.some(m=>m.folder!=='Inbox'))options.push(['Move to inbox','bulk:Inbox','Inbox'])
+ if(!rows.every(m=>m.folder==='Trash'))options.push(['Move to trash','bulk:Trash','Trash2'])
+ return options
+}
+function bulkReader(){
+ const items=bulkOptions()
+ main.innerHTML=`<div class="tools">${btn('ArrowLeft','Back to list','back','back')}<strong role="status">${picked.size} messages selected</strong>${grow}${button('Clear selection','clearRange')}</div>
+ <div class="scroll"><div class="page"><div class="bulkActions">${items.map(([name,act,ic])=>`<button class="secondary" data-act="${act}">${icon(ic)}${esc(name)}</button>`).join('')}</div>
+ <p class="meta">Two-way accounts also apply read, flag and move actions on the server. Only highlighted messages are included. Expand a conversation to select its other messages.</p>
+ <p class="meta">Shift-click to extend · Ctrl-click to toggle · Esc to clear</p></div></div>`
+}
+function applyBulk(op,el,label){
+ if(picked.size<2)return
+ if(op==='label'){
+  pop(el,[...Object.keys(labels).map(l=>[l,'bulkLabel:'+l,'Tag']),['No label','bulkLabel:','X']],'Label selected messages')
+  return
+ }
+ const values={read:{unread:false},unread:{unread:true},flag:{flag:true},unflag:{flag:false},tag:{label}}[op]
+   ||(['Archive','Inbox','Trash'].includes(op)||op.startsWith('box:')?{folder:op,wakeAt:0}:null)
+ if(!values)return
+ const ids=[...picked]
+ if(op==='Trash'&&!confirm('Move '+ids.length+' messages to Trash? This also applies on the server for two-way accounts.'))return
+ // Send one atomic change. Keep the normal local update queue in order.
+ for(const m of visible)if(picked.has(m.id)){
+  Object.assign(m,values)
+  if(values.folder)m.wake=''
+ }
+ pending=pending.then(()=>api('patchMany',{ids,values})).then(queued=>{if(queued)queueSync();toast(ids.length+(queued?' updated · sync pending':' messages updated in Folio'))}).catch(e=>{
+  failure(e)
+  setTimeout(()=>reload().catch(failure),0)
+ })
+ clearRange();expanded.clear();brief=false;render()
+ if(!current())root.classList.remove('reading')
+}
+function list(reset){
+ const q=query.value.trim(),old=reset?0:side.querySelector('.scroll')?.scrollTop||0
+ visible=mail.filter(m=>match(m,folder,q)&&(filter==='All mail'||(filter==='Unread'?m.unread:filter==='Flagged'?m.flag:m.files.length)))
+ const people=folder==='People'&&!q
+ const group=people||(!q&&Object.hasOwn(folders,folder)&&!['Trash','Drafts','Snoozed'].includes(folder))
+ groups=new Map()
+ const map=new Map()
+ for(const m of visible){
+  const key=group?groupKey(m,people):m.id
+  if(!map.has(key))map.set(key,{key,head:m,items:[]})
+  map.get(key).items.push(m)
+ }
+ if(!q&&folder==='Inbox'&&filter==='All mail'){
+  for(const m of mail)if(m.folder==='Sent')map.get(groupKey(m,false))?.items.push(m)
+ }
+ let rows=Array.from(map.values())
+ for(const row of rows){
+  if(row.items.length>1){
+   row.items.sort((a,b)=>b.stamp-a.stamp||b.id-a.id)
+   row.head=row.items[0]
+   groups.set(row.head.id,row)
+  }
+  row.open=openedGroups.has(row.key)
+  row.pin=row.items.some(x=>x.pin)
+ }
+ rows.sort((a,b)=>Number(b.pin)-Number(a.pin)||b.head.stamp-a.head.stamp||b.head.id-a.head.id)
+ if(reverse)rows.reverse()
+ visible=rows.flatMap(r=>r.open?r.items:[r.head])
+ if(reset)clearRange()
+ if(picked.size){
+  const shown=new Set(visible.map(m=>m.id))
+  for(const id of picked)if(!shown.has(id))picked.delete(id)
+  if(!picked.has(anchor))anchor=null
+  if(picked.size&&!picked.has(sel))sel=picked.values().next().value
+ }
+ if(reset||!visible.some(m=>m.id===sel)){sel=visible[0]?.id??-1;anchor=null}
+ let last='',text='',name=q?'Search results':pretty(folder)
+ const pos=Math.max(0,rows.findIndex(r=>r.items.some(m=>m.id===sel)))
+ const from=Math.floor(pos/150)*150
+ let paging=''
+ if(rows.length>150)paging=`<div class="pager">${btn('ChevronLeft','Previous page','jump:'+rows[Math.max(0,from-150)].head.id)}${from+1}–${Math.min(from+150,rows.length)} of ${rows.length}${btn('ChevronRight','Next page','jump:'+rows[from+150]?.head.id)}</div>`
+ function entry(m,row=null,child=false){
+  const many=row&&row.items.length>1,sent=m.out
+  const label=sent?'To · '+(m.to||team[m.p][0]):m.name||m.address
+  const heading=people?label:many?m.title:label
+  const second=people&&child?m.title:many&&!people?label:m.title
+  const active=(!many||!row.open)&&(picked.size?picked.has(m.id):sel===m.id)
+  return `<div tabindex="0" role="button" aria-pressed="${active}" class="entry ${child?'childMail':''} ${(many?row.items.some(x=>x.unread):m.unread)?'unread':''} ${active?'chosen':''}" data-act="${many?'bundle':'read'}:${m.id}" ${many?'aria-expanded="'+row.open+'"':''}>
+ ${many?icon(row.open?'ChevronDown':'ChevronRight'):preferences.faces&&!child?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${many?'<span class="threadnum">'+row.items.length+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}<time>${child?m.day+' · ':''}${m.time}</time></div>
+ <div class="ell subject">${esc(second)}</div>${child?'':'<div class="ell snippet">'+esc(m.partial?"Header only · "+bytes(m.partial):pre(m))+'</div>'}</div></div>`
+ }
+ rows.slice(from,from+150).forEach(row=>{
+  const date=row.head.day
+  if(date!==last){text+='<div class="group">'+date+'</div>';last=date}
+  text+=entry(row.head,row)
+  if(row.open&&row.items.length>1)text+=row.items.map(m=>entry(m,null,true)).join('')
+ })
+
+ side.innerHTML=`<div class="panehead"><h2 class="ell">${picked.size>1?picked.size+' selected':esc(name)}</h2>${picked.size>1?btn('Ellipsis','Selection actions','bulkMenu')+btn('X','Clear selection','clearRange'):'<span class="count">'+rows.length+'</span>'}${grow}${btn('ListFilter','Filter · '+filter,'filter',filter==='All mail'?'':'on')}${btn(reverse?'ArrowUpNarrowWide':'ArrowDownWideNarrow','Reverse order','sort',reverse?'on':'')}</div>`+(filter!=='All mail'?`<button class="option on" data-act="filterBy:All mail">${filter}${grow}${icon('X','small')}</button>`:'')+paging+`<div class="scroll">${text||'<div class="empty">'+icon('Inbox')+'No matching mail</div>'}</div>`
+ side.querySelector('.scroll').scrollTop=old
+}
+
+function displayMessage(source,body){
+ if(source?.lazy){readBody(source);return '<div class="copy meta" data-copy="'+source.id+'">Loading message…</div>'}
+ if(source&&!plainOnly&&(source.rich||source.html)){
+  const content=formatted(source.rich||source.html,source,!!source.key)
+  if(content.includes('<img ')||content.replace(/<[^>]*>/g,'').trim())return '<div class="copy rich">'+content+'</div>'
+ }
+ return '<div class="copy">'+body.split('\n\n').map(x=>'<p>'+esc(x)+'</p>').join('')+'</div>'
+}
+function reader(){
+ if(picked.size>1)return bulkReader()
+ const m=current()
+ if(!m){main.innerHTML=welcome();return}
+ const idx=visible.indexOf(m),out=m.out,draft=!!m.key
+ const toolbar=btn('ArrowLeft','Back to list','back','back')+btn('Reply','Reply (R)','reply')+btn('ReplyAll','Reply all','replyall')+btn('Forward','Forward (F)','forward')+div+btn(m.folder==='Archive'?'Inbox':'Archive',m.folder==='Archive'?'Move to inbox':'Archive (E)','archive')+btn('Trash2',m.folder==='Trash'?'Restore':'Move to trash','trash','optional')+btn('Clock3',m.wake?'Unsnooze':'Snooze','snooze')+btn('Flag',m.flag?'Unflag':'Flag','flag',m.flag?'gold':'')+btn('Tag','Label','tag','less')+btn('Ellipsis','More actions','more')+grow+btn('Sparkles','Summarise with local Ollama','summary',brief?'on':'accent')+div+btn('ChevronUp','Previous conversation','prev')+btn('ChevronDown','Next conversation','next')+btn(document.body.classList.contains('focus')?'Minimize2':'Maximize2','Toggle focus mode','focus','optional')
+ function message(p,date,body,i){
+ const [name,address,,company]=team[p],latest=i===undefined,source=latest?m:m.parents[i]
+ if(!latest&&!expanded.has(i))return `<button class="old" data-act="history:${i}">${avatar(p)}<b>${p===-1?'Me':esc(name)}</b><span class="ell grow">${esc(body.replace(/\s+/g,' '))}</span><time>${date}</time></button>`
+ return `<article class="message"><div class="info">${avatar(p)}<div class="grow"><div class="ell"><b>${p===-1?'Me':esc(name)}</b> <span class="meta">&lt;${esc(p===-1?addresses[m.acct]:address)}&gt;</span></div><button class="small" data-act="details:${source.id}">to ${p===-1?esc(m.to||team[m.p][0]):'me'} ${icon('ChevronDown')}</button></div><time>${date}</time>${latest?btn('Ellipsis','Message options','more'):btn('ChevronUp','Collapse','history:'+i)}</div>
+ ${files(source)}${displayMessage(source,latest?body:source.body)}</article>`
+ }
+ main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b></div>'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
+ <div class="replybar"><div class="quick">${btn(draft?'SquarePen':'Reply',draft?'Edit draft':'Reply',draft?'edit':'reply')}<button class="grow ell" data-act="${draft?'edit':'reply'}">${draft?'Continue draft…':'Reply to '+(m.to?esc(m.to.split('@')[0]):esc(team[m.p][0].split(' ')[0]))+'…'}</button>${btn('Paperclip','Attach a file','attach')}${btn('Sparkles','Draft reply with local Ollama','suggest','accent')}${div}${btn('Forward','Forward','forward')}</div></div>`
+ main.querySelector('[data-act=prev]').disabled=idx<=0
+ main.querySelector('[data-act=next]').disabled=idx>=visible.length-1
+}
+function render(reset=false){
+ mail.sort((a,b)=>b.stamp-a.stamp||b.id-a.id)
+ root.classList.toggle('other',!!mode);navigation()
+ if(mode)extra();else{list(reset);reader()}
+}
+function change(k,keep=false){
+ mode=0;folder=k;brief=false;expanded.clear();filter='All mail';reverse=false
+ if(!keep)query.value=''
+ document.body.classList.remove('focus');root.classList.remove('reading')
+ render(true)
+}
+function read(id){
+ clearRange()
+ sel=id;let m=current();if(!m)return
+ expanded.clear();brief=false;root.classList.add('reading')
+ if(filter!=='Unread'&&!/(^|\s)is:unread(\s|$)/i.test(query.value.trim()||custom[folder]||'')&&m.unread){m.unread=false;patch(m,{unread:false})}
+ render();side.querySelector('.chosen')?.scrollIntoView({block:'nearest'})
+}
+function toast(text){clearTimeout(toastTimer);$('#toast').textContent=text;$('#toast').style.display='block';toastTimer=setTimeout(()=>$('#toast').style.display='none',2600)}
+function pop(el,items,title){
+ menu.innerHTML=(title?'<div class="section">'+esc(title)+'</div>':'')+items.map(([name,action,ic,check])=>`<button data-act="${esc(action)}">${ic?icon(ic):''}<span class="ell">${esc(name)}</span>${grow}${check?icon('Check','accent'):''}</button>`).join('')
+ menu.style.display='block'
+ const r=el.getBoundingClientRect()
+ menu.style.left=Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,r.left))+'px'
+ menu.style.top=Math.max(8,Math.min(innerHeight-menu.offsetHeight-8,r.bottom+4))+'px'
+}
+function modal(title,html,wide=false){
+ src=document.activeElement;shade.innerHTML=`<section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="flex"><h2>${esc(title)}</h2>${grow}${btn('X','Close','close')}</div><hr>${html}</section>`
+ shade.style.display='flex'
+ shade.querySelector('input,textarea,[contenteditable]')?.focus()
+}
+function close(){shade.style.display='none';shade.innerHTML='';activeDraft=null;src?.focus?.();if(deferredReload){deferredReload=false;reload().catch(failure)}}
+async function reviewChanges(ticket){
+ if(ticket&&!confirm('Cancel this pending change and show the last known server state? If the server already applied it, the next sync will reflect that.'))return
+ await pending
+ const rows=await api(ticket?'cancelChange':'changes',{ticket})
+ if(ticket)await reload()
+ const label=r=>r.field==='folder'?pretty(r.value):r.field==='unread'?(r.value?'Mark unread':'Mark read'):r.field==='flag'?(r.value?'Flag':'Unflag'):'Sent · '+r.value
+ modal('Pending sync',`<p class="tip">Queued message changes and Sent copies. Up to 100 of each are shown. Draft copies are tracked separately in Sync activity.</p>${rows.map(r=>`<div class="section">${esc(box(r.acct)?.name||'')} · ${esc(label(r))}</div><div class="flex"><span class="ell grow">${esc(r.title||'(No subject)')}</span>${r.ticket?button('Cancel change','cancelChange:'+r.ticket):''}</div>`).join('')||'<p>No pending actions or Sent copies.</p>'}<hr>${button('Refresh','changes')}`)
+}
+async function outbox(){
+ const rows=await api('history')
+ modal('Outbox & delivery history',`<p class="tip">Last submission per draft. Failed submissions stay in Drafts. Folio never resends automatically. SMTP acceptance does not guarantee delivery.</p>${rows.map(r=>`<div class="section">${esc(r.status)} · ${esc(new Date(r.stamp*1000).toLocaleString())}</div><b>${esc(r.title||'(No subject)')}</b><p class="meta">${esc(box(r.acct)?.address||'')} · ${esc(r.note)}</p>${r.draftId?button('View draft','open:'+r.draftId):''}`).join('')||'<p>No submissions yet.</p>'}<hr>${button('Refresh','outbox')}`)
+}
+async function backups(manual=false){
+ if(manual&&$('#backupNow'))$('#backupNow').disabled=true
+ const b=await api('backups',{manual})
+ modal('Local backups',`<p class="tip">Full profile · two daily copies retained. Manual copies stay until you remove them. Backups contain private mail and account data. See README for recovery.</p><p style="overflow-wrap:anywhere">${esc(b.directory)}</p>${b.error?'<p class="error">'+esc(b.error)+'</p>':''}${b.copies.map(c=>'<p>'+esc(c.name)+' · '+bytes(c.size)+'</p>').join('')||'<p>No backups yet.</p>'}<div class="flex">${b.busy?'Backup in progress…':'<button id="backupNow" class="primary" data-act="backupNow">Back up now</button>'}${button('Refresh','backups')}</div>`)
+}
+function settings(){
+ const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}">${v}</button>`).join('')
+ modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.12 · Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+}
+
+function extra(){
+ if(mode===1)loadEvents('auto').catch(failure)
+ const el=$('#extra')
+ if(mode===2){
+ el.innerHTML='<div class="panehead"><h2>Contacts</h2></div>'+team.map(([n,a,c,co,ic],p)=>ic||!a?'':`<button class="contact" data-act="person:${p}">${avatar(p)}<div class="grow"><b>${esc(n)}</b>${esc(a)}</div><span class="meta">${esc(co)}</span>${icon('ChevronRight')}</button>`).join('')
+ return
+ }
+ const start=(new Date(year,month,1).getDay()+6)%7,days=new Date(year,month+1,0).getDate(),weeks=Math.ceil((days+start)/7)
+ const events={}
+ el.innerHTML=`<div class="panehead"><h2>${new Date(year,month).toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h2>${grow}<button class="secondary" data-act="calendar" id="reviewServer" style="display:none">Review server</button><button class="secondary" data-act="today">Today</button>${btn("RefreshCw","Refresh calendars","calrefresh")}${btn("Settings","Calendars","calendar")}${btn('ChevronLeft','Previous month','month:-1')}${btn('ChevronRight','Next month','month:1')}</div><div class="calendar" style="grid-template-rows:32px repeat(${weeks},minmax(80px,1fr))">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<div class="cell meta">'+d+'</div>').join('')}${Array.from({length:7*weeks},(_,i)=>{let d=i-start+1,k=year+'-'+month+'-'+d;return '<div data-day="'+d+'" class="cell '+(k===localKey(new Date())?'today':'')+'">'+(d>=1&&d<=days?d:'')+(events[k]?'<div class="event">'+events[k]+'</div>':'')+'</div>'}).join('')}</div>`
+}
+function action(a,el){
+ const [k,...rest]=a.split(':'),v=rest.join(':'),m=current(),i=visible.indexOf(m)
+ const densities=['Dense','Compact','Relaxed']
+ if(handleLive(k,v,el,m))return
+ switch(k){
+ case 'toggle':document.body.classList.toggle('mini');rememberLayout();break
+ case 'accounts':pop(el,[[accounts[0],'account:0','Layers',!acct],...boxes.map(b=>[b.name,'account:'+b.id,b.id===1?'HardDrive':'Mail',acct===b.id]),['Manage accounts','manage','Settings'],['Import .eml','import','FolderOpen']],'Mailboxes');break
+ case 'account':acct=+v;change('Inbox');break
+ case 'chooseMove':{
+  const rows=picked.size>1?visible.filter(t=>picked.has(t.id)):[m]
+  modal('Move on server',movable(rows).map(([name,a])=>'<button class="option" data-act="'+esc(a)+'">'+esc(name)+'</button>').join(''))
+  break
+ }
+ case 'customMove':{
+  const rows=picked.size>1?visible.filter(t=>picked.has(t.id)):[m]
+  if(!movable(rows).some(x=>x[1]===a))return
+  close()
+  if(rows.length>1)applyBulk(v,el);else move(v)
+  break
+ }
+ case 'bulk':applyBulk(v,el);break
+ case 'bulkLabel':applyBulk('tag',el,v);break
+ case 'bulkMenu':if(picked.size>1)pop(el,bulkOptions(),picked.size+' selected');break
+ case 'clearRange':clearRange();render();break
+ case 'mode':clearRange();mode=+v;document.body.classList.remove('focus');root.classList.remove('reading');query.value='';render();break
+ case 'month':{const d=new Date(year,month+(+v),1);year=d.getFullYear();month=d.getMonth();extra();break}
+ case 'today':year=new Date().getFullYear();month=new Date().getMonth();extra();break
+
+ case 'view':change(v);if(innerWidth<581)document.body.classList.add('mini');break
+ case 'bundle':{
+  clearRange()
+  const row=groups.get(+v)
+  if(!row)break
+  if(openedGroups.has(row.key)){
+   openedGroups.delete(row.key)
+   if(row.items.some(x=>x.id===sel))sel=row.head.id
+   render()
+  }else{
+   openedGroups.add(row.key);sel=row.head.id;brief=false;render()
+   side.querySelector('.childMail.chosen')?.scrollIntoView({block:'nearest'})
+  }
+  break
+ }
+ case 'read':read(+v);break
+ case 'back':root.classList.remove('reading');break
+ case 'sort':reverse=!reverse;render(true);break
+ case 'filter':pop(el,['All mail','Unread','Flagged','With attachments'].map((l,i)=>[l,'filterBy:'+l,['Inbox','Mail','Flag','Paperclip'][i],l===filter]),'Filter');break
+ case 'filterBy':filter=v;brief=false;expanded.clear();render(true);break
+ case 'prev':case 'next':{let dest=visible[i+(k==='prev'?-1:1)];if(dest)read(dest.id);break}
+
+ case 'tag':pop(el,[...Object.keys(labels).map(l=>[l,'setlabel:'+l,'Tag',m.label===l]),['No label','setlabel:','X',!m.label]],'Label');break
+
+ case 'more':pop(el,[[plainOnly?'Formatted message':'Plain text','plain','TextAlignStart'],[m.pin?'Unpin':'Pin','pin','Pin'],[m.muted?'Unmute':'Mute','muted','BellOff'],[m.unread?'Mark as read':'Mark unread','unread','Mail'],[m.needs?'Clear attention':'Needs attention','needs','Sparkles'],['Move to inbox','restore','Inbox'],...moveOption([m]),['Label','tag','Tag'],[m.folder==='Trash'?'Restore':'Move to trash','trash','Trash2']]);break
+
+ case 'focus':document.body.classList.toggle('focus');reader();break
+ case 'history':expanded.has(+v)?expanded.delete(+v):expanded.add(+v);reader();break
+
+ case 'format':$('#body').focus();document.execCommand(v);markDirty();break
+ case 'upload':$('#upload').click();break
+
+
+ case 'settings':settings();break
+ case 'density':if(!v){pop(el,densities.map(x=>[x,'density:'+x,'Rows3',preferences.density===x]),'Display density');break}
+ case 'size':case 'faces':if(k==='faces')preferences.faces=!preferences.faces;else preferences[k]=v;apply();persist();render();if(shade.innerHTML)settings();break
+ case 'smart view':case 'label':modal('New '+k,`<label><span>Name</span><input maxlength="36" id="newname"></label>${k==='label'?'':'<label><span>Contains</span><input id="match" placeholder="Sender, keyword or file name"></label>'}<hr><div class="flex">${grow}<button class="primary" data-act="create:${k}">Create</button></div>`);break
+ case 'create':{let n=$('#newname').value.trim(),q=$('#match')?.value.trim();if(!n||n==='Ask mail'||n.startsWith("box:")||n in views||n in labels||n in folders||q===''){toast('Enter a unique name and complete all fields');break}if(q){views[n]='Search';custom[n]=q}else labels[n]='#c596b5';persist();close();change(n);break}
+ }
+}
+// Leave browser clipboard and accessibility actions intact on inputs, links and selections.
+document.addEventListener('contextmenu',e=>{
+ if(shade.innerHTML||e.target.closest('input,textarea,select,[contenteditable],a'))return
+ const node=e.target.closest('[data-node]')
+ if(node){
+  e.preventDefault()
+  const t=treeNodes[+node.dataset.node]
+  if(t?.f)folderDialog(t.b.id,t.f.id)
+  else action('fold:'+node.dataset.node)
+  return
+ }
+ const entry=e.target.closest('.entry')
+ if(!entry&&!e.target.closest('main .page'))return
+ if(!entry&&window.getSelection()?.toString())return
+ const m=entry?byID(entry.dataset.act.split(':')[1]):current()
+ if(!m)return
+ e.preventDefault()
+ if(picked.size>1&&picked.has(m.id)){
+  menu.contextId=sel
+  menu.anchor={getBoundingClientRect:()=>({left:e.clientX,bottom:e.clientY-4})}
+  pop(menu.anchor,bulkOptions(),picked.size+' selected')
+  return
+ }
+ if(m.id!==sel){clearRange();sel=m.id;expanded.clear();brief=false;render()}
+ const point={getBoundingClientRect:()=>({left:e.clientX,bottom:e.clientY-4})}
+ menu.anchor=point
+ menu.contextId=m.id
+ const reply=m.key?[['Edit draft','edit','SquarePen']]:m.partial?[['Download message','body:'+m.id,'Download']]:[['Reply','reply','Reply'],['Reply all','replyall','ReplyAll'],['Forward','forward','Forward']]
+ pop(point,[...reply,...moveOption([m]),[m.unread?'Mark read':'Mark unread','unread','MailOpen'],
+  [m.flag?'Remove flag':'Flag','flag','Flag'],[m.pin?'Unpin':'Pin','pin','Pin'],
+  [m.wake?'Unsnooze':'Snooze','snooze','Clock3'],['Label','tag','Tag'],
+  [m.folder==='Archive'?'Move to inbox':'Archive','archive','Archive'],
+  [m.folder==='Trash'?'Restore':'Move to trash','trash','Trash2']])
+})
+
+
+document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))menu.style.display='none'})
+document.addEventListener('click',e=>{
+ const el=e.target.closest('[data-act]')
+ if(el){
+  if(!mode&&el.classList.contains('entry')&&(e.shiftKey||e.ctrlKey||e.metaKey)){
+   e.preventDefault();menu.contextId=null;menu.style.display='none'
+   selectTo(+el.dataset.act.split(':')[1],e.shiftKey,e.ctrlKey||e.metaKey)
+   return
+  }
+  if(menu.contains(el)&&menu.contextId&&menu.contextId!==sel){menu.style.display='none';return}
+  if(!menu.contains(el))menu.contextId=null
+  const origin=menu.contains(el)?menu.anchor:el;menu.style.display='none';menu.anchor=origin;action(el.dataset.act,origin||el)}
+ else if(e.target===shade&&!activeDraft)close()
+})
+query.oninput=()=>change(folder,true)
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){
+ if(menu.style.display==='block')menu.style.display='none'
+ else if(shade.innerHTML)action('close')
+ else if(picked.size>1)action('clearRange')
+ else if(document.body.classList.contains('focus'))action('focus')
+ else if(query.value||e.target===query){query.blur();change(folder)}
+ else action('back')
+ return
+ }
+ if(shade.innerHTML||menu.style.display==='block')return
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(e.shiftKey)askDialog();else{query.focus();query.select()}return}
+ if(e.target===query&&!e.isComposing&&!/\b(from|to|is|has|filename|before|after|subject):/i.test(query.value)&&e.key==='Enter'&&query.value.trim()){e.preventDefault();askDialog(query.value.trim());askRun(false).catch(failure);return}
+ if(e.target===query||e.ctrlKey||e.metaKey||e.altKey)return
+ if(!mode&&e.shiftKey&&['ArrowDown','ArrowUp'].includes(e.key)){
+  e.preventDefault()
+  const dest=visible[visible.indexOf(current())+(e.key==='ArrowDown'?1:-1)]
+  if(dest)selectTo(dest.id,true)
+  return
+ }
+ if(e.repeat&&e.key==='e')return
+ if(!mode&&picked.size>1){
+  if(e.key==='e'||e.key==='Delete'){
+   e.preventDefault()
+   if(!e.repeat)applyBulk(e.key==='e'?'Archive':'Trash')
+   return
+  }
+  if(e.key==='r'||e.key==='f')return
+ }
+ if(e.key==='Enter'&&e.target.classList.contains('entry')){e.target.click();return}
+ const a={ArrowDown:'next',ArrowUp:'prev',r:'reply',c:'compose',f:'forward',e:'archive'}[e.key]
+ if(a&&(a==='compose'||(current()&&!mode))){e.preventDefault();action(a)}
+})
+for(const el of document.querySelectorAll('.handle')){
+ el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);document.body.style.userSelect='none'}
+ el.onpointermove=e=>{
+ if(!el.hasPointerCapture(e.pointerId))return
+ const n=el.dataset.drag==='nav',left=nav.offsetWidth,limit=n?Math.min(300,innerWidth-side.offsetWidth-420):Math.min(640,innerWidth-left-420)
+ doc.style.setProperty(n?'--nav':'--list',Math.max(n?164:260,Math.min(limit,e.clientX-(n?0:left)))+'px')
+ }
+ el.onlostpointercapture=()=>{document.body.style.userSelect='';rememberLayout()}
+ el.ondblclick=()=>{doc.style.removeProperty('--'+el.dataset.drag);rememberLayout()}
+}
+window.onresize=()=>{if(innerWidth<=970){document.body.classList.add('mini');doc.style.removeProperty('--list');doc.style.removeProperty('--nav')}else restoreLayout()}
+
+function failure(e){
+ const out=$('#feedback')
+ if(out){out.className='error';out.textContent=e.message}
+ else toast(e.message)
+}
+function button(text,a,primary=false){return `<button class="${primary?'primary':'secondary'}" data-act="${esc(a)}">${esc(text)}</button>`}
+const textField=(caption,id,val='',placeholder='',type='text',extra='')=>`<label><span>${esc(caption)}</span><input id="${id}" type="${type}" autocomplete="off" placeholder="${esc(placeholder)}" value="${esc(val)}" ${extra}></label>`
+const checkField=(label,id,on)=>`<label class="check"><input type="checkbox" id="${id}" ${on?'checked':''}><span>${esc(label)}</span></label>`
+function welcome(){
+ if(boxes.length>1||mail.length)return `<div class="empty">${icon('Inbox')}No matching messages<p></p><div class="flex" style="justify-content:center">${button('Sync','sync')}${button('Accounts','manage')}</div></div>`
+ return `<div class="welcome">${icon('Mail','logo')}<h1>Welcome to Folio</h1><p>Connect an inbox or open an email from your computer. Read, flag and organise messages locally or sync changes with your mail server.</p><div class="flex">${button('Connect account','setup',true)}${button('Import .eml','import')}</div><span class="meta">Two-way sync is optional.</span></div>`
+}
+function hydrate(state){
+ searchResults=new Map()
+ windows=state.windows;boxes=state.accounts;options=state.settings||{}
+ if(!box(acct))acct=0
+ Object.assign(preferences,options.appearance||{})
+ Object.assign(labels,options.labels||{})
+ Object.assign(custom,options.custom||{})
+ for(const k of Object.keys(custom))views[k]='Search'
+ apply()
+ for(const k in folders)if(k.startsWith('box:'))delete folders[k]
+ folderNames={};team.length=0;mail.length=0;team[-1]=['Me','',3,'']
+ const people=new Map(),chains=new Map(),threads=new Map()
+ const now=new Date(),prev=new Date(now);prev.setDate(now.getDate()-1)
+ const days=[false,true].map(year=>new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',...(year?{year:'numeric'}:{})}))
+ const times=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'})
+ const todayKey=localKey(now),prevKey=localKey(prev)
+ boxes.forEach(b=>{
+  accounts[b.id]=b.name;addresses[b.id]=b.address
+  for(const f of b.boxes||[]){
+   if(!f.role&&b.selected.includes(f.id)){
+    let k='box:'+b.id+':'+f.id;folders[k]='Folder';folderNames[k]=f.name
+   }
+  }
+ })
+ for(const m of state.messages){
+  const d=new Date(m.stamp*1000)
+  const key=localKey(d)
+  m.day=key===todayKey?'Today':key===prevKey?'Yesterday':days[Number(now.getFullYear()!==d.getFullYear())].format(d)
+  m.time=times.format(d)
+  m.out=!!m.key||m.folder==='Sent'||(m.address&&m.address.toLowerCase()===addresses[m.acct]?.toLowerCase())
+  const addr=m.out?m.recipients:m.address
+  let who=m.out?(m.recipients||'No recipient'):m.name
+  if(!people.has(addr))people.set(addr,team.push([who,addr,people.size%palette.length,addr.split('@')[1]||''])-1)
+  m.p=people.get(addr)
+  if(m.out)m.to=m.recipients
+  m.wake=m.wakeAt?new Date(m.wakeAt).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''
+  m.parents=[]
+  if(m.needs==null)m.needs=!m.out&&!m.news&&!!(m.flag||m.hint||/\?|please (confirm|review)|urgent|entro |conferma|scadenza/i.test(m.body.slice(0,1600)))
+
+  mail.push(m)
+ }
+ for(const m of [...mail].reverse()){
+  if(m.key||m.folder==='Trash')continue
+  const ids=[...(m.refs||[]),m.mid].filter(Boolean).map(r=>m.acct+'|'+r)
+  if(!ids.length)continue
+  m.thread=ids.map(id=>chains.get(id)).find(Boolean)||ids[0]
+  ids.forEach(id=>chains.set(id,m.thread))
+  if(!threads.has(m.thread))threads.set(m.thread,[])
+  const earlier=threads.get(m.thread)
+  m.parents=earlier.slice(-30).filter(x=>!m.mid||x.mid!==m.mid)
+
+  if(!m.out)for(const r of earlier){if(r.out)r.waiting=false}
+  else {m.waiting??=true;for(const r of earlier)if(!r.out)r.needs=false}
+  if(!earlier.some(x=>x.mid&&x.mid===m.mid))earlier.push(m)
+ }
+}
+function persist(){
+ options={...options,appearance:preferences,labels,custom}
+ const val=JSON.parse(JSON.stringify(options))
+ pending=pending.then(()=>api('settings',val)).catch(failure)
+}
+function patch(m,values){
+ Object.assign(m,values)
+ pending=pending.then(()=>api('patch',{id:m.id,values})).then(queued=>{if(queued)queueSync()}).catch(e=>{failure(e);setTimeout(()=>reload(true).catch(failure),0)})
+}
+const rawRows=new Map()
+let cursor=0,instance='',pendingCount=0,refreshChain=Promise.resolve(),writeTimer
+function queueSync(wait=1200){
+ clearTimeout(writeTimer)
+ writeTimer=setTimeout(()=>{
+  if(syncing){queueSync(2500);return}
+  syncAll(0,true).catch(failure)
+ },wait)
+}
+function reload(reset=false){
+ const next=refreshChain.then(()=>applyState(reset))
+ refreshChain=next.catch(()=>{})
+ return next
+}
+async function applyState(reset){
+ await pending
+ const s=await api('state',{incremental:true,instance:reset?'':instance,cursor})
+ if(s.full)rawRows.clear()
+ for(const id of s.deleted)rawRows.delete(id)
+ for(const m of s.messages)rawRows.set(m.id,m)
+ instance=s.instance;cursor=s.cursor;pendingCount=s.pending
+ if(!s.full&&!s.messages.length&&!s.deleted.length&&JSON.stringify(s.accounts)===JSON.stringify(boxes)&&JSON.stringify(s.settings)===JSON.stringify(options))return
+ s.messages=Array.from(rawRows.values(),m=>({...m})).sort((a,b)=>b.stamp-a.stamp||b.id-a.id)
+ hydrate(s)
+ const y=main.querySelector('.scroll')?.scrollTop||0
+ render(reset)
+ if(!reset&&main.querySelector('.scroll'))main.querySelector('.scroll').scrollTop=y
+}
+let syncState={phase:'idle'},deferredReload=false
+function duration(sec){
+ sec=Math.max(0,Math.round(sec))
+ if(sec<60)return sec+'s'
+ if(sec<3600)return Math.floor(sec/60)+'m '+String(sec%60).padStart(2,'0')+'s'
+ return Math.floor(sec/3600)+'h '+Math.floor(sec%3600/60)+'m'
+}
+function report(s){
+ const scanning=s.running&&['connecting','scanning'].includes(s.phase)
+ const waiting=s.running&&s.quiet>=12
+ const remain=Math.max(0,s.total-s.done)
+ const checks=!s.total
+ const n=checks?s.checked:s.done,cap=checks?s.checks:s.total
+ const pct=scanning||!cap?null:Math.min(100,Math.floor(100*n/cap))
+ const label=({idle:'No sync yet',connecting:'Connecting',scanning:'Counting messages',checking:'Checking mail',reconnecting:'Connecting',downloading:'Downloading',finishing:'Finishing',complete:'Sync complete',partial:'Check sync'})[s.phase]
+ const eta=!s.running?duration(s.elapsed||0):waiting?'Waiting for server':scanning?'Scanning…':!remain?'Final checks':s.eta==null?'Estimating…':'~'+duration(s.eta)+' left'
+ const head=!s.running||scanning?label:checks?'Checked '+n+' / '+cap:n+' / '+cap+' · '+pct+'%'
+ const track=`<span class="meterTrack" role="progressbar" aria-label="Sync progress" ${pct==null?'':'aria-valuenow="'+pct+'"'}><span class="meterFill ${s.running&&pct==null?'scan':''}" style="width:${pct==null?s.running?32:100:pct}%"></span></span>`
+ const title=[s.account,s.folder].filter(Boolean).join(' / ')
+ return {label,eta,head,track,title,remain}
+}
+function syncInfo(s){
+ if(!s.job)return '<p>No sync yet. Connect or unlock an account to start.</p>'
+ const r=report(s)
+ const row=(n,v)=>`<div class="syncStat"><span>${n}</span><b>${esc(v)}</b></div>`
+ return `<div class="flex"><span class="syncTitle">${r.label}</span>${grow}<span class="accent">${r.eta}</span></div>
+ ${s.running?'<div class="meta">'+esc(r.title)+'</div>':''}${r.track}
+ ${row('Folders scanned',s.scanned+' / '+s.folders)}${row('Messages checked',s.checked+' / '+s.checks)}
+ ${row('New messages cached',s.added+' / '+s.total)}${s.running&&!['scanning','connecting'].includes(s.phase)?row('Downloads remaining',r.remain):''}
+ ${row('Changes sent to server',s.written||0)}
+ ${row('Headers only',s.headers)}${row('Data downloaded',bytes(s.bytes))}
+ ${s.skipped?row('Skipped',s.skipped):''}${s.running?row('Elapsed',duration(s.elapsed)):row('Finished',new Date(s.finished).toLocaleTimeString('en-GB'))}
+ ${s.alerts.map(t=>'<p class="error">'+esc(t)+'</p>').join('')}
+ <p class="tip">The estimate uses the recent and average time per new message. Larger attachments can change it. Header-only messages count once their headers arrive.</p>`
+}
+function drawProgress(s){
+ syncState=s
+ const r=report(s),bar=$('#syncMeter')
+ bar.hidden=!s.running
+ if(s.running){
+  bar.title=[r.title,r.head,r.eta].filter(Boolean).join(' · ')
+  bar.setAttribute('aria-label','Sync details · '+bar.title)
+  bar.innerHTML=icon('RefreshCw','rotor')+`<span class="measure"><span class="statline"><span class="ell">${r.head}</span><span class="eta">${r.eta}</span></span>${r.track}</span>`
+  statusText=s.folder||r.label
+ }else if(s.job)statusText=s.phase==='partial'?'Check sync':'Synced '+new Date(s.finished).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'})
+ const foot=$('.syncFoot')
+ if(foot){
+  foot.querySelector('.ell').textContent=statusText
+  foot.title=s.running?r.title+' · '+r.eta:'Sync details'
+  foot.querySelector('.dot').className='dot '+(s.running?'active':s.phase==='partial'?'warn':'')
+ }
+ if($('#syncDetails'))$('#syncDetails').innerHTML=syncInfo(s)
+}
+async function followSync(s,automatic){
+ drawProgress(s)
+ let failures=0
+ while(s.running){
+  await delay(650)
+  try{s=await api('progress');failures=0}
+  catch(e){if(++failures>=3)throw e;continue}
+  drawProgress(s)
+ }
+ if(activeDraft||shade.innerHTML&&shade.querySelector('[data-act^=customMove]'))deferredReload=true
+ else await reload()
+ if(s.phase==='partial'){
+  if(!shade.innerHTML&&!automatic)showSync()
+  else toast('Sync incomplete · click Check sync for details')
+ }else if(!automatic||s.added)toast(s.added?s.added+' new messages · '+duration(s.elapsed):'Up to date')
+}
+function showSync(){modal('Sync activity','<div id="syncDetails">'+syncInfo(syncState)+'</div>')}
+async function syncAll(only=0,automatic=false){
+ if(syncing){if(!automatic&&!activeDraft)showSync();return}
+ const targets=boxes.filter(b=>b.kind==='imap'&&b.unlocked&&(!only||b.id===only))
+ if(!targets.length){if(!automatic)manage();return}
+ syncing=true;statusText='Syncing…';navigation()
+ try{
+  const s=await api('sync',{ids:targets.map(b=>b.id)})
+  await followSync(s,automatic)
+ }catch(e){statusText='Sync offline';$('#syncMeter').hidden=true;throw e}
+ finally{syncing=false;navigation();if(!syncState.running)drawProgress(syncState)}
+}
+
+let importData=null
+function rememberLayout(){
+ if(innerWidth<=970)return
+ options.layout={mini:document.body.classList.contains('mini'),nav:parseInt(doc.style.getPropertyValue('--nav'))||0,list:parseInt(doc.style.getPropertyValue('--list'))||0}
+ persist()
+}
+function restoreLayout(){
+ const v=options.layout
+ if(!v||innerWidth<=970)return
+ document.body.classList.toggle('mini',!!v.mini)
+ for(const k of ['nav','list'])doc.style.removeProperty('--'+k)
+ if(v.nav)doc.style.setProperty('--nav',Math.max(164,Math.min(v.nav,innerWidth-690))+'px')
+ if(v.list)doc.style.setProperty('--list',Math.max(260,Math.min(v.list,innerWidth-nav.offsetWidth-420))+'px')
+}
+function transferSettings(){
+ importData=null
+ modal('Move settings',`<p>Take your Folio setup to another computer.</p>
+ <div class="notice">Includes account addresses and servers, folder choices, signatures, views, labels, display settings, the local model name and eligible CalDAV connections.</div>
+ <p class="tip">Passwords, messages, drafts, attachments and event data stay here. The JSON file is readable and may contain private addresses, calendar URLs and signature text. Keep it private.</p>
+ <div class="flex formend">${button('Back','settings')}${grow}${button('Import…','loadSettings')}${button('Export settings','exportSettings',true)}</div><p id="feedback" class="tip"></p>`)
+}
+async function exportSettings(){
+ persist();await pending
+ const data=await api('exportSettings')
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'})
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(blob)
+ a.download='Folio-settings-'+new Date().toISOString().slice(0,10)+'.json'
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+ if($('#feedback'))$('#feedback').textContent='Check your Downloads folder. Select Import on the other computer.'+(data.omittedCalendars?' '+data.omittedCalendars+' private calendar URLs were omitted.':'')
+}
+$('#transferFile').onchange=async e=>{
+ const file=e.target.files[0];e.target.value=''
+ if(!file)return
+ try{
+  if(file.size>16777216)throw Error('Settings files must be under 16 MiB.')
+  const data=JSON.parse((await file.text()).replace(/^\uFEFF/,''))
+  const s=await api('previewSettings',{data})
+  importData=data
+  modal('Review settings',`<p>${s.added} new mail accounts · ${s.existing} already here · ${s.calendars} new calendars</p>
+  ${s.addresses.map(a=>`<div class="option"><span class="ell">${esc(a.address)}<small>${esc(a.host)} ${a.smtp?' · '+esc(a.smtp):''}</small></span></div>`).join('')}
+  <p>${s.views} custom views · ${s.labels} labels</p>
+  <p class="tip">The file updates appearance, layout, AI model and matching view or label settings. Existing account profiles, passwords and local messages remain unchanged. Review imported servers before entering any passwords.</p>
+  <div class="flex">${button('Cancel','portable')}${grow}${button('Import settings','applySettings',true)}</div><p id="feedback"></p>`)
+ }catch(e){failure(e instanceof SyntaxError?Error('Choose a valid Folio JSON settings file.'):e)}
+}
+async function applySettings(el){
+ if(!importData)return
+ el.disabled=true
+ try{
+  await pending
+  const s=await api('importSettings',{data:importData})
+  importData=null;await reload();restoreLayout();change('Inbox')
+  modal('Settings imported',`<p>Your layout and preferences are ready.</p>
+  <p class="tip">${s.added?'Open each new account, verify its servers and enter your password. Choose Test &amp; save to start syncing.':''} ${s.calendars?'Open Calendars and reconnect each imported calendar.':''}</p>
+  <div class="flex">${s.added?button('Accounts','manage',true):''}${s.calendars?button('Calendars','calendar'):''}${grow}${button('Done','close')}</div>`)
+ }finally{el.disabled=false}
+}
+let rememberedCalendars=[]
+function prefillCalendar(idx){
+ $('#manualCal').open=true
+ const c=rememberedCalendars[idx]
+ $('#calName').value=c.name;$('#url').value=c.url;$('#calUser').value=c.user;$('#calPass').value='';$('#calPass').focus()
+}
+
+function manage(){
+ modal('Accounts',`${boxes.filter(b=>b.id!==1).map(b=>`<button class="option" data-act="setup:${b.id}">${icon('Mail')}<span class="ell">${esc(b.name)}<small>${esc(b.address)} · ${b.unlocked?(b.twoWay?'Two-way sync':'Read-only sync'):'Enter password'}</small></span>${grow}${icon('ChevronRight')}</button>`).join('')}<p class="tip">Creating or deleting folders changes the server. Enable two-way sync in each mailbox. Labels and snoozes stay local. Sending uses a separate confirmation.</p><div class="flex">${button('Add account','setup',true)}${button('Import .eml','import')}${grow}${button('Settings','settings')}</div>`)
+}
+function setup(id){
+ const b=box(+id)||{},locked=b.id?'disabled':''
+ const fields=(b.boxes||[]).map((f,i)=>f.id==='INBOX'?'':checkField(f.name,'folder'+i,b.selected.includes(f.id))).join('')
+ modal(b.id?'Mailbox settings':'Connect account',`<div class="flex"><span class="meta">IMAP · Sync options</span>${grow}${b.id?'':button('Domino','domino')+button('Other','other')}</div>
+ ${textField('Name','name',b.name??'','Display name')}
+ ${textField('Email','address',b.address,'Your work email','email',locked)}
+ ${textField('Login','user',b.user,'Same as email','text',locked)}
+ ${textField('Password','password','',b.unlocked?'Leave blank to keep':'Password or app password','password')}
+ <div class="split">${textField('IMAP','host',b.host??'','','text',locked)}${textField('Port','port',b.port??993,'','number',locked)}</div>
+ <div class="split">${textField('SMTP','smtp',b.smtp??'','Leave blank to disable') }${textField('Port','smtpPort',b.smtpPort||587,'','number')}</div>
+ <p class="tip">143 requires STARTTLS and falls back to TLS on 993. SMTP uses the same credentials over TLS on 465 or STARTTLS on 587. Only use servers you trust.</p>
+ <label><span>Sync depth</span><select id="limit"><option value="0" ${b.limit===0?'selected':''}>Sync all mail · no date limit</option>${[25,50,100,250,500,1000].map(n=>`<option value="${n}" ${n===(b.limit??100)?'selected':''}>Latest ${n} per folder</option>`).join('')}</select></label>
+ <p id="allMailTip" class="tip" hidden>Loads the full history for selected folders, newest first. Messages over 32 MiB stay header-only. Large accounts may need considerable time and disk space.</p>
+ <div class="section">Mail synchronization</div>
+ ${checkField('Two-way IMAP sync','twoWay',b.twoWay)}
+ <p class="tip">New read, flag, Inbox, Archive and Trash actions affect other devices. Sent copies are checked on the server. Existing local moves are never replayed. Server read and flag status takes precedence when enabled.</p>
+ <div id="draftSyncOptions">${checkField('Keep copies of new and edited drafts on the server','syncDrafts',b.syncDrafts)}
+ <p class="tip">Uploads unfinished text, Bcc and attachments to Drafts. Folio replaces only its own previous copies. Drafts created elsewhere are read-only here.</p></div>
+ ${checkField('Sync all folders, including future folders','allFolders',b.allFolders)}
+ ${fields?'<div class="section">Additional server folders</div><div class="folders">'+fields+'</div>':'<p class="tip">Inbox is always included. Choose individual folders after connecting.</p>'}
+ ${checkField('Find and sync calendars automatically · Ask before using another server or port','autoCal',b.autoCal!==false)}
+ <label><span>Signature</span><textarea class="sig" id="signature" placeholder="Plain text or HTML, e.g. &lt;b&gt;Your name&lt;/b&gt;&lt;br&gt;Your company">${esc(b.signature||'')}</textarea></label>
+ <div class="flex">${button('Use example signature','companySig')}${button('Preview','previewSig')}</div>
+ <p class="tip" id="placeholderNote" hidden>Replace or remove the example name and role before sending.</p>
+ <div id="signaturePreview" hidden></div>
+ ${windows?checkField('Remember with Windows account protection','remember',b.remember):''}
+ <p class="tip">Mail and attachments are cached locally without database encryption. Keep the password field private.</p>
+ <div id="feedback" role="status"></div><div class="flex formend">${b.id?button('Remove','forget:'+b.id):''}${grow}${button('Cancel','manage')}${button('Test & save','connect:'+(b.id||0),true)}</div>`,true)
+ const showDraftSetting=()=>{$('#draftSyncOptions').hidden=!$('#twoWay').checked}
+ $('#twoWay').onchange=showDraftSetting;showDraftSetting()
+ const depth=()=>$('#allMailTip').hidden=$('#limit').value!=='0'
+ $('#limit').onchange=depth;depth()
+ const all=$('#allFolders'),checks=Array.from(document.querySelectorAll('.folders input'))
+ all.onchange=()=>checks.forEach(c=>c.checked=all.checked)
+ for(const c of checks)c.onchange=()=>{if(!c.checked)all.checked=false}
+ $('#signature').oninput=()=>{$('#signaturePreview').hidden=true;$('#placeholderNote').hidden=!/lorem ipsum|your name|your role|your company/i.test($('#signature').value)}
+ $('#placeholderNote').hidden=!/lorem ipsum|your name|your role|your company/i.test($('#signature').value)
+ $('#address')?.focus()
+}
+async function connect(id,el){
+ const fields=['name','address','user','password','host','port','smtp','smtpPort','limit','signature']
+ const p=Object.fromEntries(fields.map(k=>[k,$('#'+k).value]))
+ p.twoWay=$('#twoWay').checked;p.syncDrafts=p.twoWay&&$('#syncDrafts').checked
+ if(p.twoWay&&!box(id)?.twoWay&&!confirm('Enable two-way sync for '+p.address+'? New changes including moves to Trash will affect your server and phone. Previous local read and flag overrides will be cleared.'))return
+ if(!p.twoWay&&box(id)?.twoWay&&!confirm('Stop writing to the server? Unsent changes and pending copy uploads will be cancelled. Copies already uploaded will stay on the server.'))return
+ p.id=id;p.remember=!!$('#remember')?.checked
+ p.allFolders=$('#allFolders').checked;p.autoCal=$('#autoCal').checked
+ p.selected=(box(id)?.boxes||[]).filter((f,i)=>$('#folder'+i)?.checked).map(f=>f.id)
+ el.disabled=true
+ const fb=$('#feedback');fb.className='tip';fb.textContent='Checking secure IMAP and optional SMTP login. No email will be sent.'
+ try{
+ const i=await api('register',p)
+ if(fb.isConnected)close()
+ await reload()
+ acct=i;change('Inbox')
+ const b=box(i)
+ toast('IMAP '+(b.actualPort||b.port)+' verified'+(b.smtp?' · SMTP verified':''))
+ autoCalendar();await syncAll(i)
+ }finally{el.disabled=false}
+}
+function move(dest,wakeAt=0){
+ const m=current()
+ const remote=m.remote&&box(m.acct)?.twoWay&&!m.wake&&dest!=='Snoozed'
+ if(remote&&dest==='Trash'&&!confirm('Move this message to Trash on the server and your other devices?'))return
+ patch(m,{folder:dest,wakeAt})
+ m.wake=wakeAt?new Date(wakeAt).toLocaleString('en-GB'):''
+ expanded.clear();brief=false;render();toast((remote?'Sync pending · ':'Local · ')+pretty(dest))
+ if(!current())root.classList.remove('reading')
+}
+function files(m){
+ if(!m)return ''
+ if(m.partial)return `<div class="notice">${bytes(m.partial)} · ${m.partial>33554432?'Over 32 MiB. Open this one in your existing client.':button('Download message','body:'+m.id)}</div>`
+ if(!m.files?.length)return ''
+ return `<div class="files"><div class="flex">${icon('Paperclip','small')}${m.files.length} attachment${m.files.length===1?'':'s'}</div><div class="tiles">${m.files.map(([n,d],i)=>`<button class="file" data-act="file:${m.id}:${i}" title="Download ${esc(n)}">${icon(/\.(csv|xlsx?)$/i.test(n)?'FileSpreadsheet':'FileText','doc '+(/\.(csv|xlsx?)$/i.test(n)?'sheet':''))}<div class="grow"><span class="ell">${esc(n)}</span><div class="meta">${bytes(d)}</div></div>${icon('Download')}</button>`).join('')}</div></div>`
+}
+async function download(v){
+ const [id,index]=v.split(':').map(Number),f=await api('file',{id,index})
+ const link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([Uint8Array.from(atob(f.data),c=>c.charCodeAt(0))],{type:'application/octet-stream'}))
+ link.download=f.name;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),40000)
+}
+function as64(file){
+ return new Promise((resolve,reject)=>{let r=new FileReader();r.onload=()=>resolve(r.result.split(',')[1]);r.onerror=()=>reject(Error('Could not read the file.'));r.readAsDataURL(file)})
+}
+$('#eml').onchange=async e=>{
+ const files=Array.from(e.target.files);e.target.value=''
+ if(!files.length)return
+ let n=0,fail=[]
+ for(const file of files){
+  try{
+   if(file.size>33554432)throw Error('Over 32 MiB')
+   await api('import',{data:await as64(file)});n++
+  }catch(ex){fail.push(file.name+' · '+ex.message)}
+ }
+ await reload();acct=1;change('Inbox')
+ if(fail.length)modal('Import results',`<p>${n} processed</p><p class="error">${esc(fail.join('\n'))}</p>`)
+ else toast(n+' processed · duplicates merged')
+}
+
+// Composer uses a small HTML subset. Neither signatures nor pasted mail can install actions.
+const companyTemplate=`<table cellpadding="0" cellspacing="0"><tr><td style="border-top:2px solid #718096;padding:8px 0">
+<strong>Your name</strong><br>Your role · Your company
+</td></tr></table>`
+const loadedImages=new Set()
+function signatureMarkup(raw){
+ const s=raw.trim()
+ if(!s)return ''
+ const markup=/<[a-z][^>]*>/i.test(s)?s:esc(s).replace(/\n/g,'<br>')
+ const clean=formatted(markup,null,true).replace(/>\s*[\r\n]\s*</g,'><').trim()
+ return '<div style="display:inline-block;padding:8px 0">'+clean+'</div>'
+}
+function previewSignature(){
+ const value=$('#signature').value
+ const area=$('#signaturePreview')
+ area.innerHTML=signatureMarkup(value)
+ area.hidden=!value.trim()
+ $('#placeholderNote').hidden=!/lorem ipsum|your name|your role|your company/i.test(value)
+}
+function formatted(s,source=null,own=false){
+ const t=document.createElement('template');t.innerHTML=s
+ const tags=new Set('P DIV SPAN B STRONG EM I U S BR UL OL LI A TABLE TBODY THEAD TFOOT TR TD TH BLOCKQUOTE PRE CODE H1 H2 H3 HR'.split(' '))
+ let blocked=false
+ function copy(n){
+  if(n.nodeType===3)return esc(n.nodeValue)
+  if(n.nodeType!==1||['HEAD','TITLE','SCRIPT','STYLE','SVG','IFRAME','OBJECT','TEMPLATE','FORM','MATH'].includes(n.tagName))return ''
+  const tag=n.tagName.toLowerCase(),href=(n.getAttribute('href')||'').trim()
+  let attr=''
+  if(tag==='a'&&/^(https?:\/\/|mailto:|tel:)/i.test(href))attr=' href="'+esc(href)+'" target="_blank" rel="noopener noreferrer"'
+  for(const k of ['width','height','cellpadding','cellspacing','border','align','valign','colspan','rowspan']){
+   const v=n.getAttribute(k)
+   if(v&&/^(?:\d{1,4}%?|left|center|right|top|middle|bottom)$/i.test(v))attr+=' '+k+'="'+v+'"'
+  }
+  const styles=[]
+  for(const rule of (n.getAttribute('style')||'').split(';')){
+   const [key,val]=rule.trim().split(':').map(x=>x.trim())
+   if(!val||!(/^(?:width|height|padding(?:-(?:top|right|bottom|left))?|border(?:-(?:top|right|left|bottom|collapse))?|font-(?:family|size|weight)|line-height|vertical-align|text-decoration|display|color|background-color)$/i.test(key)))continue
+   if(!/^[\w# .,'"%\-]{1,120}$/.test(val))continue
+   if(key==='display'&&!['block','inline','inline-block','table'].includes(val))continue
+   if(!own&&['color','background-color','font-size','line-height','height','width'].includes(key)&&tag!=='img')continue
+   styles.push(key+':'+val)
+  }
+  if(styles.length)attr+=' style="'+esc(styles.join(';'))+'"'
+  if(tag==='img'){
+   const alt=esc(n.getAttribute('alt')||''),url=(n.getAttribute('src')||'').trim()
+   let src=url
+   if(/^cid:/i.test(src)){
+    let key=src.slice(4)
+    try{key=decodeURIComponent(key)}catch{}
+    src=source?.inline?.[key.toLowerCase()]||''
+   }
+   if(/^https:\/\//i.test(src)){
+    if(!own&&!loadedImages.has(source?.id)){blocked=true;return alt?'<span class="meta">'+alt+'</span>':''}
+   }else if(!/^data:image\/(?:jpeg|png|gif|webp);base64,[a-z0-9+/=]+$/i.test(src))return alt
+   return '<img src="'+esc(src)+'" alt="'+alt+'" referrerpolicy="no-referrer"'+attr+'>'
+  }
+  const inner=Array.from(n.childNodes,copy).join('')
+  if(!tags.has(n.tagName))return inner
+  return '<'+tag+attr+'>'+inner+(tag==='br'||tag==='hr'?'':'</'+tag+'>')
+ }
+ try{
+  const result=Array.from(t.content.childNodes,copy).join('')
+  return (blocked?`<button class="secondary showImages" data-act="images:${source.id}" title="Remote images may inform the sender that you opened this message">${icon('FileImage')} Load external images</button>`:'')+result
+ }catch{return ''}
+}
+const loading=new Map()
+async function loadBody(m){
+ if(!m?.lazy)return
+ if(!loading.has(m.id))loading.set(m.id,api('detail',{id:m.id}).finally(()=>loading.delete(m.id)))
+ Object.assign(m,await loading.get(m.id),{lazy:false})
+ delete m.index
+}
+function readBody(m){
+ const id=sel
+ loadBody(m).then(()=>{
+  if(sel!==id||mode||byID(m.id)!==m)return
+  const area=main.querySelector('[data-copy="'+m.id+'"]')
+  if(area)area.outerHTML=displayMessage(m,m.body)
+ }).catch(failure)
+}
+let searchResults=new Map(),searchTimer,searchQueue=new Set()
+function bodyMatches(term,id){
+ if(!searchResults.has(term)){
+  searchResults.set(term,new Set())
+  searchQueue.add(term)
+  clearTimeout(searchTimer)
+  searchTimer=setTimeout(async()=>{
+   const terms=Array.from(searchQueue);searchQueue.clear()
+   const target=searchResults
+   try{
+    const hits=await api('searchBody',{terms})
+    if(searchResults!==target)return
+    for(const [k,v] of Object.entries(hits))target.set(k,new Set(v))
+    if(!mode&&(query.value||Object.hasOwn(custom,folder)))render()
+   }catch(e){failure(e)}
+  },320)
+ }
+ return searchResults.get(term)?.has(id)
+}
+
+function compose(kind='compose',contact,aiBody=''){
+ const m=current(),edit=kind==='edit',fwd=kind==='forward',fresh=kind==='compose',reply=!fresh&&!edit&&!fwd
+ if(!fresh&&m.lazy){loadBody(m).then(()=>{if(sel===m.id&&!shade.innerHTML)compose(kind,contact,aiBody)}).catch(failure);return}
+ if(!fresh&&m.partial){toast('Download this message first.');return}
+ const a=box(fresh?acct:m.acct)||boxes.find(x=>x.smtp)||boxes[0]
+ const to=fresh?(contact==null?'':team[contact][1]):edit?m.recipients:fwd?'':m.out?m.recipients:m.reply||m.address
+ const own=boxes.map(x=>x.address.toLowerCase())
+ const allCc=kind==='replyall'?[m.recipients,m.cc].filter(Boolean).join(', ').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).filter(addr=>!own.concat([to.toLowerCase()]).some(v=>v&&addr.toLowerCase().includes(v))).join(', '):''
+ const title=fresh?'':edit?m.title:(fwd?'Fwd: ':'Re: ')+m.title.replace(/^Re: /i,'')
+ const refs=edit?(m.refs||[]):reply?[...(m.refs||[]),m.mid].filter(Boolean):[]
+ activeDraft={previous:edit?(m.revision||'legacy'):'',key:edit?m.key:crypto.randomUUID(),refs,files:edit||fwd?m.files.map(([n,d],idx)=>[n,{id:m.id,idx,size:d}]):[],saved:edit}
+ dirty=false
+ const sig='<div id="sigblock">'+signatureMarkup(a.signature||'')+'</div>'
+ const quote=fresh||edit?'':'<br><br><div>On '+esc(new Date(m.stamp*1000).toLocaleString('en-GB'))+', '+esc(m.address)+' wrote</div><blockquote>'+esc(m.body).replace(/\n/g,'<br>')+'</blockquote>'
+ const body=edit?formatted(m.html||esc(m.body).replace(/\n/g,'<br>'),null,true):esc(aiBody).replace(/\n/g,'<br>')+'<br>'+sig+quote
+ modal(edit?'Edit draft':fresh?'New message':fwd?'Forward':kind==='replyall'?'Reply all':'Reply',`
+ <label><span>From</span><select id="from">${boxes.map(x=>`<option value="${x.id}" ${a.id===x.id?'selected':''}>${esc(x.address||'Local draft') }${x.smtp?'':' · Drafts only'}</option>`).join('')}</select></label>
+ ${textField('To','to',to,'Recipients separated by commas','text','list="contacts"')}<datalist id="contacts">${team.map(([n,addr])=>'<option value="'+esc(addr)+'">'+esc(n)+'</option>').join('')}</datalist>
+ <details ${allCc||edit&&(m.cc||m.bcc)?'open':''}><summary class="meta">Cc and Bcc</summary>${textField('Cc','cc',edit?m.cc:allCc)}${textField('Bcc','bcc',edit?m.bcc:'')}</details>
+ ${textField('Subject','title',title,'Subject')}
+ <div class="actions">${btn('Bold','Bold','format:bold')}${btn('Italic','Italic','format:italic')}${btn('Underline','Underline','format:underline')}${div}${btn('Paperclip','Attach files','upload')}${btn('PencilLine','Insert signature','signature')}${btn('Sparkles','Polish with local Ollama','polish','accent')}${grow}<span id="saved" class="meta"></span></div>
+ <div id="body" role="textbox" aria-label="Message" contenteditable="true" class="field">${body}</div>
+ <div id="chips"></div><div id="feedback"></div><hr><div class="flex">${btn('Trash2','Discard draft','discard')}${grow}${button('Save draft','save')}${button('Send','send',true)}</div>`,true)
+ const allowed=()=>{const el=$('[data-act=send]');el.disabled=!box(+$('#from').value).smtp;el.title=el.disabled?'Set up SMTP in Accounts to send':'Review before sending'}
+ allowed();$('#from').onchange=()=>{
+  allowed()
+  const el=$('#sigblock')
+  if(el)el.innerHTML=signatureMarkup(box(+$('#from').value).signature||'')
+  markDirty()
+ }
+ $('#body').onpaste=e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain'))}
+ $('#body').ondrop=e=>e.preventDefault()
+ $('.modal').oninput=markDirty
+ chips();$(to?'#body':'#to').focus()
+ if(kind==='attach')$('#upload').click()
+ if(aiBody||fwd)markDirty()
+}
+function chips(){$('#chips').innerHTML=activeDraft.files.map(([n,f],i)=>`<div class="flex">${icon('Paperclip','small')}<span class="ell">${esc(n)}</span><span class="meta">${bytes(f.size)}</span>${btn('X','Remove','remove:'+i)}</div>`).join('')}
+function addFiles(files){
+ if(!activeDraft)compose()
+ const x=[...activeDraft.files,...Array.from(files,f=>[f.name,f])]
+ if(x.reduce((s,a)=>s+a[1].size,0)>20971520){toast('20 MiB attachment limit');return}
+ activeDraft.files=x;chips();markDirty()
+}
+$('#upload').onchange=e=>{addFiles(e.target.files);e.target.value=''}
+document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault()})
+document.addEventListener('drop',e=>{
+ if(e.dataTransfer.files.length){e.preventDefault()
+ if(saving||shade.innerHTML&&!activeDraft)return
+ addFiles(e.dataTransfer.files)}
+})
+// Read draft files once before the first overwrite. Never resolve an old slot after saving.
+async function stableFile(name,f){
+ if(f instanceof File){
+  if(!fileContent.has(f))fileContent.set(f,as64(f).catch(e=>{fileContent.delete(f);throw e}))
+  return {name,data:await fileContent.get(f)}
+ }
+ if(!f.snapshot){
+  const copy=await api('file',{id:f.id,index:f.idx})
+  if(copy.name!==name)throw Error('Attachment changed. Reopen this draft.')
+  f.snapshot=copy
+ }
+ return f.snapshot
+}
+const fileContent=new WeakMap()
+if(typeof window.addEventListener==='function'){
+ window.addEventListener('beforeunload',event=>{
+  if(activeDraft&&(dirty||saving)){event.preventDefault();event.returnValue=true}
+ })
+ document.addEventListener('visibilitychange',()=>{
+  if(document.hidden&&activeDraft&&dirty&&!saving)saveDraft('auto').catch(failure)
+ })
+}
+function markDirty(){
+ dirty=true;clearTimeout(autoTimer)
+ if($('#saved'))$('#saved').textContent='Editing…'
+ autoTimer=setTimeout(()=>{if(activeDraft&&dirty)saveDraft('auto').catch(failure)},650)
+}
+async function composeData(){
+ const field=$('#body'),a=activeDraft
+ const msg={key:a.key,previous:a.previous,revision:crypto.randomUUID(),acct:+$('#from').value,to:$('#to').value.trim(),cc:$('#cc').value.trim(),bcc:$('#bcc').value.trim(),title:$('#title').value,body:field.innerText||field.textContent,html:formatted(field.innerHTML,null,true),refs:a.refs}
+ msg.files=await Promise.all(a.files.map(([name,f])=>stableFile(name,f)))
+ return msg
+}
+async function saveDraft(kind){
+ if(!activeDraft)return
+ if(saving){if(kind==='auto')markDirty();else toast('A save is in progress. Try again in a moment.');return}
+ if(kind==='close'&&!dirty&&!activeDraft.saved){close();return}
+ clearTimeout(autoTimer);saving=true
+ try{
+  const d=activeDraft
+  if(kind==='discard'){
+   if(!confirm('Discard this draft and any Folio-managed server copy?')){markDirty();return}
+   if(d.saved){await api('discard',{key:d.key,previous:d.previous});if(boxes.some(b=>b.syncDrafts))queueSync()}
+   close();await reload();return
+  }
+  dirty=false
+  const payload=await composeData()
+  if(kind==='send'){
+   if(!payload.to||!box(payload.acct).smtp)throw Error('Choose an SMTP account and recipient.')
+   if(!payload.files.length&&/\b(attach(ed|ment)?|allegat[ioa])\b/i.test(payload.body.split('wrote')[0])&&!confirm('This email mentions an attachment. Continue without a file?')){markDirty();return}
+   const review=['From  '+box(payload.acct).address,'To  '+payload.to,payload.cc?'Cc  '+payload.cc:'',payload.bcc?'Bcc  '+payload.bcc:'','Subject  '+payload.title,'Files  '+payload.files.length,...payload.files.map(x=>'  • '+x.name)].filter(Boolean).join('\n')
+   if(!confirm('Send this real email now?\n\n'+review)){markDirty();return}
+  }
+  const id=await api('draft',payload)
+  d.previous=payload.revision;d.saved=true
+  if(box(payload.acct)?.syncDrafts&&kind!=='send')queueSync(kind==='auto'?12000:1200)
+  if(kind==='auto'){$('#saved').textContent=dirty?'Editing…':'Saved locally';return}
+  if(dirty){markDirty();return}
+  if(kind==='send'){
+   document.querySelector('.modal').inert=true
+   const r=await api('send',{...payload,confirmed:true})
+   const b=payload.acct;if(box(b)?.twoWay)queueSync();close();acct=b;await reload();change('Sent')
+   if(r.refused.length)modal('Some addresses were refused','<p class="error">'+esc(r.refused.join(', '))+'</p>')
+   else toast(box(b)?.twoWay?'SMTP accepted · Sent sync pending':'Accepted by SMTP · copy stored locally')
+   return
+  }
+  close();await reload()
+  if(kind==='save'){acct=payload.acct;change('Drafts');read(id)}
+  toast('Draft saved locally')
+ }catch(e){if(activeDraft){dirty=true;$('.modal').inert=false;if($('#saved'))$('#saved').textContent='Check draft · '+e.message}throw e}
+ finally{saving=false}
+}
+let askState=null
+const askDate=m=>new Date(m.stamp*1000).toLocaleString('en-GB',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'})
+const askModel=()=>options.model&&!/cloud/i.test(options.model)
+const starters=[
+ {name:'Order requests',q:'Who last asked me to place an order?'},
+ {name:'Unread invoices',q:'Unread invoices'},
+ {name:'Quotes · 30 days',q:'Preventivi negli ultimi 30 giorni'},
+ {name:'Deliveries this week',q:'Deliveries this week'}
+]
+const savedQuestions=()=>options.smartQuestions||[]
+const smartQuestions=()=>starters.concat(savedQuestions())
+function smartNav(){
+ return '<div class="section"><span>AI Smart Views</span>'+grow+btn('Plus','New AI Smart View','askNew','small')+'</div>'+
+ smartQuestions().map(({name,q},i)=>`<button class="navrow" data-act="smartRun:${i}" title="${esc(name+' · '+q)}">${icon('Sparkles')}<span class="ell">${esc(name)}</span></button>`).join('')
+}
+function smartActions(){
+ const q=$('#askText').value.trim(),i=savedQuestions().findIndex(x=>x.q===q)
+ $('#saveSlot').innerHTML=!q?'':i>=0?button('Remove view','smartRemove:'+i):button('Save view','smartSave')
+}
+function smartSave(){
+ const q=$('#askText').value.trim()
+ if(!q)return
+ const slot=$('#saveSlot')
+ slot.innerHTML='<form class="flex examples" id="viewForm"><input aria-label="View name" maxlength="36" required placeholder="View name"><button class="primary">Save</button></form>'
+ const field=slot.querySelector('input')
+ field.value=q.slice(0,36);field.select()
+ $('#viewForm').onsubmit=e=>{
+  e.preventDefault()
+  const name=field.value.trim()
+  if(!name||smartQuestions().some(x=>x.name.toLowerCase()===name.toLowerCase()))return toast('Choose a unique view name')
+  options.smartQuestions=[...savedQuestions(),{name,q}]
+  persist();navigation();smartActions();toast('Saved to AI Smart Views')
+ }
+}
+function askDialog(initial){
+ const q=initial??query.value.trim()
+ if(initial!==undefined)askState=null
+ if(!askState||askState.account!==acct||q&&q!==askState.question)askState={account:acct,question:q}
+ const state=askState
+ modal('Ask mail',`<p class="meta">${esc(accounts[acct])} · Downloaded mail · Italian and English</p>
+ <form id="askForm" class="flex"><input id="askText" aria-label="Question" maxlength="400" placeholder="Who last asked me to place an order?" required value="${esc(state.question)}"><button type="submit" class="primary">Search</button></form>
+ <div class="flex examples">${button('Chi mi ha chiesto di fare un ordine?','askOrders')}${button('Who asked for samples?','askSamples')}</div>
+ <div class="flex examples"><span class="meta">Try “Unread invoices from Marco last month” or “PDF di ieri”</span>${grow}<div id="saveSlot"></div></div>
+ <div id="askResults" aria-live="polite"></div>`,true)
+ $('#askForm').onsubmit=e=>{e.preventDefault();askRun(false)}
+ $('#askText').oninput=smartActions
+ smartActions()
+ $('#askText').select()
+ askDraw(state)
+}
+function askDraw(s){
+ if(s!==askState||!$('#askResults'))return
+ const target=$('#askResults')
+ if(!s.data){target.innerHTML='<p class="tip">'+esc(s.error||(s.busy?'Searching downloaded mail…':'Search across folders and subjects. '+(askModel()?'Your local model will summarize up to eight matches at a time.':'Set up a local model in Settings → Local AI for summaries.')) )+'</p>';return}
+ const {scanned,partial,order,hits}=s.data
+ const matches=hits.filter(m=>m.likely)
+ const list=s.only?matches:hits
+ const batch=list.slice(s.offset,s.offset+8)
+ const latest=matches[0]
+ const nav=`<div class="flex askBar">${order?button('Likely requests · '+matches.length,'askLikely',s.only):''}${button('All matches · '+hits.length,'askAll',!s.only)}${grow}${list.length?s.offset+1+'–'+(s.offset+batch.length)+' / '+list.length:''}${s.offset?btn('ChevronLeft','Previous eight','askPrev'):''}${s.offset+8<list.length?btn('ChevronRight','Next eight','askNext'):''}</div>`
+ target.innerHTML=`<p class="tip">${scanned.toLocaleString()} messages checked${partial?' · '+partial+' header-only messages skipped':''} · Newest first${s.data.filters.map(x=>' · '+esc(x)).join('')}</p>
+ ${latest?`<div class="askLead">Latest likely request · <b>${esc(latest.name)}</b> · ${askDate(latest)}</div>`:order?'<p class="tip">No clear order request identified. Check the broader matches.</p>':''}
+ ${nav}
+ <div class="askSummary">${esc(s.answer||s.error||(s.busy?'Working with '+options.model+'…':!askModel()?'Set up Settings → Local AI for Qwen summaries.':'Select a message to open it.'))}</div>
+ <div class="flex askBar">${s.answer?'<span class="meta">AI summary of this page · Check the sources</span>':''}${grow}${askModel()&&!s.busy?button('Expand search with AI','askExpand')+(batch.length?button('Summarize','askSum'):''):''}</div>
+ ${batch.map((m,i)=>`<button class="askHit" data-act="askOpen:${m.id}"><span class="flex"><b class="ell">[${i+1}] ${esc(m.name)} · ${esc(m.address)}</b>${grow}<time>${askDate(m)}</time></span><strong>${esc(m.title)}</strong><span>${esc(m.excerpt)}</span><small>${esc(accounts[m.acct])}${m.outgoing?' · Sent':m.likely?' · Likely request':''}</small></button>${m.related.map(byID).filter(Boolean).map(r=>`<button class="askLink" data-act="askOpen:${r.id}">${icon('Reply')}<span class="ell">${esc(r.name)} · ${esc(r.title)}</span><time>${askDate(r)}</time></button>`).join('')}`).join('')||'<p class="tip">No matches. Try a product, supplier or shorter question.</p>'}`
+}
+async function askRun(expand){
+ smartActions()
+ const question=$('#askText').value.trim()
+ if(!question)return
+ const s=askState={question,account:acct,offset:0,busy:true,found:askState?.found}
+ askDraw(s)
+ try{
+  s.data=await api('askSearch',{question,account:acct,expand})
+  s.found=new Set(s.data.hits.map(m=>m.id))
+  s.only=s.data.requests
+  if(s.only)s.found=new Set(s.data.hits.filter(m=>m.likely).map(m=>m.id))
+  s.busy=false
+  if(s!==askState||!$('#askResults'))return
+  askDraw(s)
+  if(askModel()&&s.data.hits.length)await askSum()
+ }catch(e){s.error=e.message;s.busy=false;askDraw(s)}
+}
+async function askSum(){
+ const s=askState
+ const rows=s.data.hits.filter(m=>!s.only||m.likely).slice(s.offset,s.offset+8)
+ if(!rows.length||s.busy)return
+ s.busy=true;s.answer='';s.error='';askDraw(s)
+ try{
+  s.answer=await api('askSummary',{account:s.account,question:s.question,ids:rows.map(m=>m.id),excerpts:rows.map(m=>m.excerpt),related:Object.fromEntries(rows.map(m=>[m.id,m.related]))})
+ }catch(e){s.error=e.message}
+ finally{s.busy=false;askDraw(s)}
+}
+function askPage(k){
+ const old=askState
+ const s=askState={...old,busy:false,error:'',answer:'',offset:0}
+ if(k==='askNext'||k==='askPrev')s.offset=old.offset+(k==='askNext'?8:-8)
+ else s.only=k==='askLikely'
+ s.found=new Set(s.data.hits.filter(m=>!s.only||m.likely).map(m=>m.id))
+ askDraw(s)
+ if(askModel())askSum()
+}
+async function askOpen(id){
+ if(!byID(id))await reload()
+ if(!byID(id)){toast('Message no longer cached.');return}
+ askState.found.add(id);close();change('Ask mail');read(id)
+}
+
+
+function aiSettings(){
+ modal('Local AI',`<p class="tip">Use an installed local model in Ollama on this computer. Ask mail uses your question and up to eight matches and excerpts of linked replies per summary. Other AI buttons use the selected thread or draft. Attachments are excluded. Choose a locally hosted model.</p>${textField('Model','model',options.model||'','e.g. qwen3.5:9b')}<div class="flex formend">${grow}${button('Back','settings')}${button('Save','aimodel',true)}</div>`)
+}
+async function assistantTask(k,m,el){
+ if(k==='summary'&&brief){brief=false;reader();return}
+ if(!options.model){if(activeDraft)throw Error('Choose an Ollama model in Settings → Local AI first.');aiSettings();return}
+ const draft=activeDraft
+ if(k!=='polish')await Promise.all([m,...m.parents.slice(-4)].map(loadBody))
+ const text=k==='polish'?$('#body').innerText:[m.title,m.address,m.body,...m.parents.slice(-4).reverse().map(r=>r.body)].join('\n\n')
+ el.disabled=true;el.classList.add('spin')
+ try{
+  const answer=await api('ollama',{task:k,text,model:options.model})
+  if(k==='polish'){
+   if(draft===activeDraft&&$('#body').innerText===text&&confirm(answer+'\n\nReplace draft with this plain-text revision?')){$('#body').innerText=answer;markDirty()}
+  }else if(!shade.innerHTML&&m.id===sel){
+   if(k==='summary'){current().summary=answer;brief=true;reader()}else compose('reply',null,answer)
+  }
+ }finally{el.disabled=false;el.classList.remove('spin')}
+}
+let calData={calendars:[],events:[]}
+const calReq=(op,args={})=>api('calendar',{year,month:month+1,op,...args})
+async function loadEvents(refresh){
+ const seq=++calendarSeq
+ const data=await calReq(refresh==='auto'?'auto':refresh?'refresh':'list')
+ if(seq!==calendarSeq||mode!==1)return
+ calData=data
+ document.querySelectorAll('.event').forEach(x=>x.remove())
+ data.events.forEach((e,i)=>{
+  if(acct&&e.linked&&acct!==e.linked)return
+  const cell=$('[data-day="'+Number(e.date.slice(-2))+'"]')
+  if(!cell)return
+  const tag=document.createElement('button');tag.className='event';tag.textContent=[e.time,e.title].filter(Boolean).join(' · ');tag.dataset.act='event:'+i;cell.append(tag)
+ })
+ const needsReview=data.servers.some(s=>s.status==='pending')
+ if($('#reviewServer'))$('#reviewServer').style.display=needsReview?'':'none'
+ if(data.warnings.length)toast(data.warnings[0])
+ else if(needsReview)toast('Review the calendar server to continue setup.')
+ else if(refresh===true)toast('Calendar refreshed')
+}
+let calendarServers=[]
+function serverRow(s,i){
+ const approved=s.status==='approved'
+ return `<div class="notice" style="overflow-wrap:anywhere;margin:10px 0">
+ <strong>${esc(s.name)}</strong> · ${approved?'Approved':s.status==='declined'?'Paused':'Approval needed'}
+ <p>Mail · ${esc(s.host)}<br>Calendar · <strong>https://${esc(s.server)}</strong></p>
+ ${approved?'':`<p>Allow Folio to send the login and password for ${esc(s.login)} to this server for calendar sync? Verify this hostname and port with your provider before allowing access.</p>`}
+ <div class="flex">${approved?button('Revoke access','revoke:'+i):((s.status==='pending'?button('Not now','decline:'+i):'')+grow+button('Allow and sync','approve:'+i,true))}</div></div>`
+}
+async function serverDecision(op,index,el){
+ const {id,server}=calendarServers[index]
+ el.disabled=true
+ el.textContent=op==='approve'?'Connecting…':'Saving…'
+ try{
+  const result=await calReq(op,{id,server})
+  if(el.isConnected)await calendars(result)
+  if(mode===1)await loadEvents(false)
+ }finally{el.disabled=false}
+}
+async function calendars(data){
+ data=data||await calReq('list')
+ calendarServers=data.servers
+ rememberedCalendars=data.calendars
+ modal('Calendars',`<p class="tip">Read-only · Europe/Rome. Automatic refresh every five minutes. Folio finds your calendars automatically.</p>
+ ${data.servers.map(serverRow).join('')}
+ ${data.warnings.map(x=>'<p class="error">'+esc(x)+'</p>').join('')}
+ ${data.calendars.map((c,i)=>`<div class="flex">${icon('CalendarDays')}${esc(c.name)}${grow}${c.linked?button(c.locked?'Unlock account':'Linked · '+accounts[c.linked],'setup:'+c.linked):(c.locked?button('Reconnect','prefillCal:'+i):'')+btn('Trash2','Remove from Folio','uncal:'+c.id)}</div>`).join('')}
+ ${data.imported?`<div class="flex">Imported calendar${grow}${btn('Trash2','Remove import','uncal:import')}</div>`:''}
+ <hr><div class="flex">${button('Import .ics','ics')}${grow}${button('Find calendars','findcal')}</div>
+ <div id="feedback"></div>
+ <details id="manualCal" style="margin-top:16px"><summary style="cursor:pointer">Advanced settings · Connect manually</summary>${textField('Name','calName','','Calendar')}${textField('CalDAV','url','','https://…/calendar/') }${textField('Login','calUser')}${textField('Password','calPass','','Password or app password','password')}
+ ${windows?checkField('Remember with Windows account protection','calRemember',false):''}
+ <div class="flex formend">${grow}${button('Connect','addcal',true)}</div></details>`)
+}
+$('#ics').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';if(!f)return
+ try{
+ if(f.size>2*1048576)throw Error('Calendar exceeds 2 MiB.')
+ if(!confirm('Replace the local calendar import with this file?'))return
+ await calReq('import',{data:await as64(f)});close();action('mode:1')
+ }catch(e){failure(e)}
+}
+
+function handleLive(k,v,el,m){
+ const run=p=>p.catch(failure)
+ switch(k){
+ case 'smartRun':askDialog(smartQuestions()[+v].q);run(askRun(false));break
+ case 'askNew':askDialog('');break
+ case 'smartSave':smartSave();break
+ case 'smartRemove':{
+  const item=savedQuestions()[+v]
+  if(item&&confirm('Remove “'+item.name+'” from Smart Views?')){
+   options.smartQuestions=savedQuestions().filter(x=>x!==item);persist();navigation();smartActions()
+  }
+  break
+ }
+ case 'askMail':askDialog();break
+ case 'askOrders':case 'askSamples':$('#askText').value=el.textContent;run(askRun(false));break
+ case 'askOpen':run(askOpen(+v));break
+ case 'askLikely':case 'askAll':case 'askPrev':case 'askNext':askPage(k);break
+ case 'askExpand':run(askRun(true));break
+ case 'askSum':run(askSum());break
+ case 'folders':folderDialog(+v);break
+ case 'folderOp':run(folderOp(v,el));break
+ case 'fold':{
+  const key=treeNodes[+v].key,set=new Set(options.openFolders||[])
+  if(set.has(key))set.delete(key);else set.add(key)
+  options.openFolders=[...set];persist();navigation();break
+ }
+ case 'companySig':
+  if(!$('#signature').value.trim()||confirm('Replace the signature in this editor with the example template?')){
+   $('#signature').value=companyTemplate;previewSignature()
+  }
+  break
+ case 'previewSig':previewSignature();break
+ case 'images':loadedImages.add(+v);reader();break
+ case 'setup':setup(+v);break
+ case 'changes':case 'cancelChange':run(reviewChanges(v));break
+ case 'outbox':run(outbox());break
+ case 'backups':case 'backupNow':run(backups(k==='backupNow').catch(e=>{if($('#backupNow'))$('#backupNow').disabled=false;throw e}));break
+ case 'manage':manage();break
+ case 'domino':case 'other':{
+ const preset=k==='domino'
+ $('#host').value=preset?'mail.domino.it':''
+ $('#port').value=preset?143:993
+ $('#smtp').value=preset?'smtp01.dominonetwork.net':''
+ $('#smtpPort').value=preset?465:587
+ $('#password').value=''
+ break}
+ case 'connect':run(connect(+v,el));break
+ case 'forget':if(confirm('Remove this profile and delete its local mail, drafts and cached attachments? Server mail stays unchanged.'))run(api('forget',{id:+v}).then(async()=>{acct=0;close();await reload();change('Inbox')}));break
+ case 'import':close();$('#eml').click();break
+ case 'sync':run(syncAll());break
+ case 'jump':if(byID(v)){clearRange();sel=+v;brief=false;expanded.clear();render();side.querySelector('.scroll').scrollTop=0}break
+ case 'syncInfo':showSync();break
+ case 'portable':transferSettings();break
+ case 'exportSettings':run(exportSettings());break
+ case 'loadSettings':$('#transferFile').click();break
+ case 'applySettings':run(applySettings(el));break
+ case 'prefillCal':prefillCalendar(+v);break
+ case 'file':run(download(v));break
+ case 'body':el.disabled=true;run(api('fetch',{id:+v}).then(()=>reload()).finally(()=>el.disabled=false));break
+ case 'plain':plainOnly=!plainOnly;reader();break
+ case 'details':m=byID(v)||m;modal('Message details',`<p>From &nbsp; ${esc(m.address)}</p><p>To &nbsp; ${esc(m.recipients)}</p>${m.cc?'<p>Cc &nbsp; '+esc(m.cc)+'</p>':''}<p>Mailbox &nbsp; ${esc(accounts[m.acct])}</p><p>${esc(new Date(m.stamp*1000).toLocaleString())}</p>`);break
+ case 'flag':case 'unread':case 'needs':case 'pin':case 'muted':{
+  const x=v?byID(v):m
+  patch(x,{[k]:!x[k]});render();break
+ }
+ case 'setlabel':patch(m,{label:v});render();break
+ case 'restore':move('Inbox');break
+ case 'trash':move(m.folder==='Trash'?'Inbox':'Trash');break
+ case 'archive':move(m.folder==='Archive'?'Inbox':'Archive');break
+ case 'snooze':if(m.wake)move('Inbox');else pop(el,[['In one hour','wake:hour','Clock3'],['Tomorrow · 09:00','wake:tomorrow','CalendarDays'],['Next Monday · 09:00','wake:week','CalendarClock']],'Snooze locally');break
+ case 'wake':{let d=new Date();if(v==='hour')d.setTime(d.getTime()+3600000);else{d.setDate(d.getDate()+(v==='week'?8-(d.getDay()||7):1));d.setHours(9,0,0,0)}move('Snoozed',d.getTime());break}
+ case 'person':modal(team[v][0],`<div class="flex">${avatar(+v)}<div class="grow">${esc(team[v][1])}</div>${btn('SquarePen','Write email','write:'+v)}</div><hr><div class="section">Conversations</div>${mail.filter(a=>a.p===+v).map(a=>'<button class="option" data-act="open:'+a.id+'">'+icon('Mail')+'<span class="ell">'+esc(a.title)+'</span></button>').join('')}`);break
+ case 'write':close();compose('compose',+v);break
+ case 'open':{const x=byID(v);close();acct=0;change(x.folder);if(!visible.some(t=>t.id===x.id)){query.value=x.title;change(x.folder,true)}read(x.id);break}
+ case 'compose':case 'edit':case 'reply':case 'replyall':case 'forward':case 'attach':compose(k);break
+ case 'signature':$('#body').insertAdjacentHTML('beforeend','<br>'+signatureMarkup(box(+$('#from').value).signature||''));markDirty();break
+ case 'save':case 'send':case 'discard':run(saveDraft(k));break
+ case 'close':if(activeDraft)run(saveDraft(k));else close();break
+ case 'remove':activeDraft.files.splice(+v,1);chips();markDirty();break
+ case 'ai':aiSettings();break
+ case 'aimodel':options.model=$('#model').value.trim();persist();close();break
+ case 'summary':case 'suggest':case 'polish':if(k!=='polish'&&m.partial)toast('Download this message first.');else run(assistantTask(k,m,el));break
+ case 'calendar':run(calendars());break
+ case 'approve':case 'decline':case 'revoke':run(serverDecision(k,+v,el));break
+ case 'findcal':el.disabled=true;el.textContent='Searching…';run(calReq('refresh').then(data=>{if(el.isConnected)calendars(data);if(mode===1)return loadEvents(false)}).finally(()=>el.disabled=false));break
+ case 'ics':$('#ics').click();break
+ case 'calrefresh':run(loadEvents(true));break
+ case 'addcal':el.disabled=true;run(calReq('add',{name:$('#calName').value,url:$('#url').value,user:$('#calUser').value,password:$('#calPass').value,remember:!!$('#calRemember')?.checked}).then(()=>{close();action('mode:1')}).finally(()=>el.disabled=false));break
+ case 'uncal':if(confirm('Remove this calendar from Folio only?'))run(calReq(v==='import'?'clear':'delete',{id:v}).then(()=>{close();action('mode:1')}));break
+ case 'event':{const e=calData.events[+v];modal(e.title,'<p>'+esc(e.date+' '+e.time)+'</p><p>'+esc(e.place)+'</p><p class="meta">'+esc(e.calendar)+'</p>');break}
+ case 'quit':run(pending.then(()=>api('quit')).then(()=>{document.body.innerHTML='<div class="empty">Folio has stopped. You can close this window.</div>'}));break
+ default:return false
+ }
+ return true
+}
+function autoCalendar(){
+ if(mode===1)return loadEvents('auto').catch(failure)
+ const d=new Date()
+ api('calendar',{year:d.getFullYear(),month:d.getMonth()+1,op:'auto'}).catch(failure)
+}
+async function start(){
+ await reload(true);restoreLayout();autoCalendar()
+ api('backups').then(b=>{if(b.error)toast('Backup failed · see Settings → Backups')}).catch(failure)
+ api('history').then(rows=>{if(rows.some(r=>r.status==='Check delivery'))toast('Review uncertain delivery in Settings → Outbox')}).catch(failure)
+ setInterval(autoCalendar,300000)
+ if(boxes.some(b=>b.unlocked&&b.id>1))syncAll(0,true).catch(failure)
+ else if(boxes.length>1){statusText='Locked';navigation()}
+ setInterval(()=>api('ping').catch(()=>{statusText='Offline';navigation()}),30000)
+ setInterval(()=>{if(!syncing)syncAll(0,true).catch(failure)},120000)
+ setInterval(()=>{if(boxes.some(b=>b.twoWay&&b.unlocked))api('pulse').then(v=>{if(v)queueSync(300)}).catch(()=>{})},5000)
+ setInterval(()=>{if(!activeDraft&&mail.some(m=>m.wakeAt&&m.wakeAt<=Date.now()))reload().catch(failure)},15000)
+}
+start().catch(e=>{main.innerHTML='<div class="empty">'+esc(e.message)+'</div>'})
+
+})();

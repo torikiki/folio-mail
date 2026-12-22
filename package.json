@@ -1,0 +1,8 @@
+{
+  "name": "folio-mail",
+  "private": true,
+  "description": "Development tools for the Folio interface tests",
+  "engines": { "node": ">=22" },
+  "devDependencies": { "jsdom": "26.1.0" },
+  "scripts": { "test": "node tests/selection.cjs && node tests/attachments.cjs && node tests/sync_ui.cjs && node tests/interface.cjs" }
+}

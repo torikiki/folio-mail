@@ -1,2 +1,40 @@
-# folio-mail
-AI-powered desktop email client
+# Folio Mail
+
+AI-powered desktop email client for Windows. This private repository starts with the **0.12 source**. This version displays the inbox in a browser window. The planned 0.13 desktop host will give Folio its own window.
+
+[Windows user guide](docs/windows-0.12.txt) · [Architecture](docs/architecture.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
+
+## What works in 0.12
+
+- Connect IMAP accounts, send over SMTP, import EML files and search cached mail.
+- Opt in to two-way sync for flags, read state and folder moves. Server draft copies have a separate switch.
+- Review pending changes, delivery history and local backups.
+- Read CalDAV calendars and use optional local Ollama models for mail questions and writing assistance.
+
+## Run from source
+
+Use a separate Windows test account for development. Opening Folio normally uses the same local profile as an installed copy. Back up your profile and quit any running version first. Avoid using live inboxes for tests.
+
+From PowerShell in a fresh checkout, use Python 3.12 and Node 22 or later. The tests also need OpenSSL on PATH. The bundled Windows release originally used Python 3.14.11.
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+npm ci --ignore-scripts
+.\.venv\Scripts\python.exe tests/check.py
+.\.venv\Scripts\python.exe -B app/folio.py
+```
+
+For offline exploration, choose **Import .eml** and use synthetic mail. To exit, choose **Settings → Quit Folio**. The Node packages support tests only. The Windows ZIP includes its own runtime and vendor directory for **Start Folio.cmd**. Those directories are excluded from Git, so use the Python command above in a checkout.
+
+## Working on Folio
+
+Keep `main` as the reviewed baseline. Start small feature branches from `develop`, run the checks and open a pull request against `develop`. Review the combined changes before merging to `main`. See [the development guide](docs/architecture.md) for the release checks.
+
+The original personalized distribution stays outside Git. Set up your own signature in **Settings → Accounts**. Choose the optional Domino preset or enter both server addresses yourself. Check the addresses before entering credentials.
+
+## Private data
+
+The Windows profile lives in `%LOCALAPPDATA%\Folio`. The mail database and backups contain readable mail. Keep them outside the checkout. Never attach a real database, exported settings, signature, launch URL, unredacted screenshot or message to an issue. Use fictional addresses under `.test` for fixtures.
+
+Inter and Lucide credits and license text are preserved in [app/index.html](app/index.html).

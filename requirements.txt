@@ -1,0 +1,6 @@
+icalendar==7.3.3
+python-dateutil==4.0.0
+recurring-ical-events==3.10.3
+typing-extensions==4.16.0
+tzdata==2026.6
+x-wr-timezone==3.0.0
