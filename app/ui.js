@@ -105,17 +105,21 @@ function folderTree(){
    }
    node.f=f
   }
-  function draw(children,depth){
+  function draw(children,depth,parent='root'){
    let html=''
-   for(const node of [...children.values()].sort((a,b)=>a.name.localeCompare(b.name))){
+   const group='tree:'+b.id+':'+parent
+   const sorted=[...children.values()].sort((a,b)=>a.name.localeCompare(b.name))
+   const nodes=new Map(sorted.map(node=>[node.f?'view:box:'+b.id+':'+node.f.id:'branch:'+node.key,node]))
+   for(const key of ordered(group,[...nodes.keys()])){
+    const node=nodes.get(key)
     const i=treeNodes.push(node)-1,open=(options.openFolders||[]).includes(node.key),has=node.children.size>0
     const id=node.f?'box:'+b.id+':'+node.f.id:''
-    html+=`<div class="treeLine" data-node="${i}" style="--indent:${Math.min(depth,6)*12}px">${has?btn(open?'ChevronDown':'ChevronRight',open?'Collapse':'Expand','fold:'+i):'<span class="space"></span>'}<button class="navrow ${id&&folder===id&&!mode?'on':''}" data-act="${id?'view:'+esc(id):'fold:'+i}" title="${esc(node.f?.name||node.name)}">${icon('Folder')}<span class="ell">${esc(node.name)}</span></button></div>`
-    if(has&&open)html+=draw(node.children,depth+1)
+    html+=`<div class="treeLine" ${sideAttr(key,group)} data-node="${i}" style="--indent:${Math.min(depth,6)*12}px">${has?btn(open?'ChevronDown':'ChevronRight',open?'Collapse':'Expand','fold:'+i):'<span class="space"></span>'}<button class="navrow ${id&&folder===id&&!mode?'on':''}" data-act="${id?'view:'+esc(id):'fold:'+i}" title="${esc(node.f?.name||node.name)}">${icon('Folder')}<span class="ell">${esc(node.name)}</span></button></div>`
+    if(has&&open)html+=draw(node.children,depth+1,node.key)
    }
    return html
   }
-  out+=`<div class="section"><span class="ell">${accounts.length>1?esc(b.name):'Folders'}</span>${grow}${btn('Plus','Manage folders','folders:'+b.id,'small')}</div>`+draw(root,0)
+  out+=`<div class="section" ${sideAttr("folders","sections")}><span class="ell">${accounts.length>1?esc(b.name):'Folders'}</span>${grow}${btn('Plus','Manage folders','folders:'+b.id,'small')}</div>`+draw(root,0)
  }
  return out
 }
@@ -160,14 +164,163 @@ function groupKey(m,people){
 }
 
 
+// Sidebar identities are independent of display order, account filters and expansion.
+const sideGroups=['mail','ai','folders','views','labels']
+const sideNames={mail:'Mailboxes',ai:'AI Smart Views',folders:'Folders',views:'Views',labels:'Labels',pins:'Pinned'}
+let sideRows=new Map(),sideLists=new Map(),sideContext=null,dragRow=null
+const sidePrefs=()=>options.sidebar||{}
+function ordered(group,keys){
+ const wanted=new Set(keys),stored=sidePrefs().order?.[group]||[]
+ const result=[...stored.filter(id=>wanted.delete(id)),...wanted]
+ sideLists.set(group,result)
+ return result
+}
+function sideAttr(key,group){
+ return `data-side="${esc(key)}" data-group="${esc(group)}" draggable="true"`
+}
+function sectionHead(key,text,add=''){
+ return `<div class="section" ${sideAttr(key,'sections')}><span class="ell">${esc(text)}</span>${grow}${add}</div>`
+}
+function sidebarContent(line){
+ sideRows=new Map();sideLists=new Map()
+ const pins=new Set(sidePrefs().pins||[])
+ const register=(key,name,render,item=null)=>{
+  sideRows.set(key,{name,render,item})
+  return key
+ }
+ const group=(id,keys)=>ordered(id,keys.filter(k=>!pins.has(k))).map(k=>sideRows.get(k).render(id)).join('')
+ const rows=(id,obj)=>group(id,Object.keys(obj).filter(k=>!k.startsWith('box:')).map(k=>
+  register('view:'+k,pretty(k),g=>line(k,id==='labels'?null:obj[k],g))))
+ const mailRows=rows('mail',folders)
+ const aiRows=group('ai',smartQuestions().map((item,i)=>{
+  const key=(starters.includes(item)?'starter:':'saved:')+item.name
+  return register(key,item.name,g=>`<button class="navrow" ${sideAttr(key,g)} data-act="smartRun:${i}" title="${esc(item.name+' · '+item.q)}">${icon('Sparkles')}<span class="ell">${esc(item.name)}</span></button>`,item)
+ }))
+ for(const f of Object.keys(folderNames)){
+  const id='view:'+f
+  if(!acct||f.startsWith('box:'+acct+':'))register(id,pretty(f),g=>line(f,'Folder',g))
+ }
+ const tree=folderTree()
+ const blocks={
+  mail:sectionHead('mail','Mailboxes')+mailRows,
+  ai:sectionHead('ai','AI Smart Views',btn('Plus','New AI Smart View','askNew','small'))+aiRows,
+  folders:tree,
+  views:sectionHead('views','Views',btn('Plus','Add smart view','smart view','small'))+rows('views',views),
+  labels:sectionHead('labels','Labels',btn('Plus','Add label','label','small'))+rows('labels',labels)
+ }
+ const pinned=[...pins].filter(k=>sideRows.has(k))
+ sideLists.set('pins',pinned)
+ const top=pinned.length?`<div class="section" data-side="pins" data-group="top">${icon('Pin','small')}<span>Pinned</span></div>`+pinned.map(k=>sideRows.get(k).render('pins')).join(''):''
+ return top+ordered('sections',sideGroups.filter(k=>blocks[k])).map(k=>blocks[k]).join('')
+}
+function saveSide(prefs,key,group){
+ options.sidebar=prefs
+ persist();navigation()
+ if(key){
+  const found=Array.from(nav.querySelectorAll('[data-side]')).find(el=>el.dataset.side===key&&el.dataset.group===group)
+  found?.scrollIntoView?.({block:'nearest'})
+ }
+}
+function reorderSide(group,key,target){
+ const ids=[...(sideLists.get(group)||[])],from=ids.indexOf(key),to=ids.indexOf(target)
+ if(from<0||to<0||from===to)return
+ ids.splice(from,1);ids.splice(to,0,key)
+ const prefs={...sidePrefs()}
+ // Preserve entries hidden by the current account filter.
+ const prior=group==='pins'?prefs.pins:prefs.order?.[group]
+ const visible=new Set(ids),queue=[...ids]
+ const order=[...(prior||[]).map(k=>visible.has(k)?queue.shift():k),...queue].filter(Boolean)
+ if(group==='pins')prefs.pins=order
+ else prefs.order={...prefs.order,[group]:order}
+ saveSide(prefs,key,group)
+}
+function sideMenu(el,anchor){
+ const {side:key,group}=el.dataset,row=sideRows.get(key)
+ const ids=sideLists.get(group)||[],i=ids.indexOf(key)
+ const items=[]
+ sideContext={key,group}
+ const option=(title,act,ic)=>items.push([title,'sidebar:'+act,ic])
+ const pinned=sidePrefs().pins?.includes(key)
+ if(row)option(pinned?'Unpin from top':'Pin to top',pinned?'unpin':'pin','Pin')
+ if(i>0)option('Move up','up','ChevronUp')
+ if(i>=0&&i<ids.length-1)option('Move down','down','ChevronDown')
+ if(row?.item)option('Delete AI Smart View','delete','Trash2')
+ if(key.startsWith('view:box:'))option('Manage folder','manage','Folder')
+ if(sidePrefs().hidden?.length)option('Restore built-in AI views','restore','RotateCcw')
+ option('Reset sidebar order','reset','Rows3')
+ menu.contextId=null;menu.anchor=el
+ pop(anchor,items,row?.name||sideNames[key])
+}
+function forgetSide(key,prefs){
+ return {...prefs,pins:(prefs.pins||[]).filter(k=>k!==key),
+  order:Object.fromEntries(Object.entries(prefs.order||{}).map(([g,keys])=>[g,keys.filter(k=>k!==key)]))}
+}
+function removeQuestion(item){
+ if(!item||!confirm('Delete “'+item.name+'” from AI Smart Views? Your email stays untouched.'))return
+ const builtIn=starters.includes(item)
+ const key=(builtIn?'starter:':'saved:')+item.name
+ const prefs=forgetSide(key,sidePrefs())
+ if(builtIn)prefs.hidden=[...(prefs.hidden||[]),item.name]
+ else options.smartQuestions=savedQuestions().filter(x=>x!==item)
+ saveSide(prefs)
+ if($('#askText'))smartActions()
+ toast('View removed')
+}
+function sideAction(cmd){
+ if(!sideContext)return
+ const {key,group}=sideContext,prefs={...sidePrefs()},ids=sideLists.get(group)||[]
+ sideContext=null
+ if(cmd==='up'||cmd==='down')return reorderSide(group,key,ids[ids.indexOf(key)+(cmd==='up'?-1:1)])
+ if(cmd==='delete')return removeQuestion(sideRows.get(key)?.item)
+ if(cmd==='manage'){
+  const [,,id,...path]=key.split(':')
+  return folderDialog(+id,path.join(':'))
+ }
+ if(cmd==='reset'){
+  if(!confirm('Restore the original section order and remove all pins? Saved views and email will stay.'))return
+  delete prefs.pins;delete prefs.order
+ }else if(cmd==='restore')prefs.hidden=[]
+ else if(cmd==='pin')prefs.pins=[key,...(prefs.pins||[]).filter(k=>k!==key)]
+ else if(cmd==='unpin')prefs.pins=(prefs.pins||[]).filter(k=>k!==key)
+ saveSide(prefs,key,cmd==='pin'?'pins':group)
+ if(cmd==='pin'||cmd==='reset')nav.scrollTop=0
+}
+function clearSideDrag(){
+ dragRow=null
+ nav.querySelectorAll('.dropBefore,.dropAfter').forEach(el=>el.classList.remove('dropBefore','dropAfter'))
+}
+document.addEventListener('dragstart',e=>{
+ const item=e.target.closest('nav [data-side][draggable]')
+ if(!item)return
+ dragRow={...item.dataset}
+ e.dataTransfer.effectAllowed='move'
+ e.dataTransfer.setData('text/plain','Folio sidebar')
+})
+document.addEventListener('dragover',e=>{
+ if(!dragRow)return
+ const item=e.target.closest('nav [data-side]')
+ nav.querySelectorAll('.dropBefore,.dropAfter').forEach(el=>el.classList.remove('dropBefore','dropAfter'))
+ if(!item||item.dataset.group!==dragRow.group||item.dataset.side===dragRow.side)return
+ e.preventDefault()
+ const ids=sideLists.get(dragRow.group)
+ item.classList.add(ids.indexOf(item.dataset.side)<ids.indexOf(dragRow.side)?'dropBefore':'dropAfter')
+})
+document.addEventListener('drop',e=>{
+ if(!dragRow)return
+ e.preventDefault()
+ const item=e.target.closest('nav [data-side]'),{side,group}=dragRow
+ clearSideDrag()
+ if(item?.dataset.group===group)reorderSide(group,side,item.dataset.side)
+})
+document.addEventListener('dragend',clearSideDrag)
+
 function navigation(){
  $('#modes').innerHTML=['Mail','CalendarDays','Users'].map((ic,i)=>btn(ic,modes[i],'mode:'+i,i===mode?'on':'')).join('')
- const line=(k,ic)=>{
+ const line=(k,ic,group)=>{
  let n=['Inbox','Drafts','Needs attention','Waiting for reply','Snoozed'].includes(k)?mail.filter(m=>match(m,k)&&(k!=='Inbox'||m.unread)).length:0
- return `<button class="navrow ${mode===0&&!query.value&&folder===k?'on':''}" data-act="view:${esc(k)}" title="${esc(pretty(k))}">${ic?icon(ic):`<i class="dot" style="--color:${labels[k]}"></i>`}<span class="ell">${esc(pretty(k))}</span>${grow}<span class="count">${n||''}</span></button>`}
- const heading=(t,a)=>`<div class="section"><span>${t}</span>${grow}${btn('Plus','Add '+a,a,'small')}</div>`
+ return `<button ${sideAttr("view:"+k,group)} class="navrow ${mode===0&&!query.value&&folder===k?'on':''}" data-act="view:${esc(k)}" title="${esc(pretty(k))}">${ic?icon(ic):`<i class="dot" style="--color:${labels[k]}"></i>`}<span class="ell">${esc(pretty(k))}</span>${grow}<span class="count">${n||''}</span></button>`}
  const pos=nav.scrollTop
- nav.innerHTML=`<div class="navhead"><button data-act="accounts">${icon('Layers')}<span class="ell">${esc(accounts[acct])}</span>${icon('ChevronDown')}</button>${btn('SquarePen','New message (C)','compose','compose')}</div>`+Object.keys(folders).filter(k=>!k.startsWith('box:')).map(k=>line(k,folders[k])).join('')+smartNav()+folderTree()+heading('Views','smart view')+Object.keys(views).map(k=>line(k,views[k])).join('')+heading('Labels','label')+Object.keys(labels).map(k=>line(k)).join('')+`<div class="foot"><button class="grow syncFoot" data-act="syncInfo" title="Sync details"><i class="dot ${syncing?'active':syncState.phase==='partial'?'warn':''}"></i><span class="ell">${esc(statusText)}</span></button>${btn("RefreshCw","Sync all unlocked accounts","sync",syncing?"spin":"")}${btn('Rows3','Display density','density')}</div>`
+ nav.innerHTML=`<div class="navhead"><button data-act="accounts">${icon('Layers')}<span class="ell">${esc(accounts[acct])}</span>${icon('ChevronDown')}</button>${btn('SquarePen','New message (C)','compose','compose')}</div>`+sidebarContent(line)+`<div class="foot"><button class="grow syncFoot" data-act="syncInfo" title="Sync details"><i class="dot ${syncing?'active':syncState.phase==='partial'?'warn':''}"></i><span class="ell">${esc(statusText)}</span></button>${btn("RefreshCw","Sync all unlocked accounts","sync",syncing?"spin":"")}${btn('Rows3','Display density','density')}</div>`
  nav.scrollTop=pos
 }
 const pre=m=>m.body.slice(0,500).replace(/^Hi [^,]*,\s*/,'').replace(/\s+/g,' ')
@@ -336,7 +489,7 @@ function render(reset=false){
 }
 function change(k,keep=false){
  mode=0;folder=k;brief=false;expanded.clear();filter='All mail';reverse=false
- if(!keep)query.value=''
+ if(!keep){clearTimeout(liveTimer);query.value=''}
  document.body.classList.remove('focus');root.classList.remove('reading')
  render(true)
 }
@@ -380,7 +533,7 @@ async function backups(manual=false){
 }
 function settings(){
  const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}">${v}</button>`).join('')
- modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.12 · Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.12.1 · Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
 }
 
 function extra(){
@@ -465,6 +618,12 @@ function action(a,el){
 // Leave browser clipboard and accessibility actions intact on inputs, links and selections.
 document.addEventListener('contextmenu',e=>{
  if(shade.innerHTML||e.target.closest('input,textarea,select,[contenteditable],a'))return
+ const sideEl=e.target.closest('nav [data-side]')
+ if(sideEl){
+  e.preventDefault()
+  sideMenu(sideEl,e.clientX||e.clientY?{getBoundingClientRect:()=>({left:e.clientX,bottom:e.clientY-4})}:sideEl)
+  return
+ }
  const node=e.target.closest('[data-node]')
  if(node){
   e.preventDefault()
@@ -512,7 +671,16 @@ document.addEventListener('click',e=>{
   const origin=menu.contains(el)?menu.anchor:el;menu.style.display='none';menu.anchor=origin;action(el.dataset.act,origin||el)}
  else if(e.target===shade&&!activeDraft)close()
 })
-query.oninput=()=>change(folder,true)
+// Avoid launching a full-text scan for every word of an Ask Mail question.
+let liveTimer
+const isQuestion=q=>/^(?:search for|find|look for|look up|show me|who|what|can you|could you|cerca|trova|trovami|mostrami|chi|qual[e]?)\s/i.test(q)
+query.oninput=()=>{
+ clearTimeout(liveTimer)
+ const q=query.value.trim()
+ if(isQuestion(q)){clearTimeout(searchTimer);searchQueue.clear();searchResults.clear();return}
+ if(!q)change(folder,true)
+ else liveTimer=setTimeout(()=>change(folder,true),150)
+}
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){
  if(menu.style.display==='block')menu.style.display='none'
@@ -525,7 +693,7 @@ document.addEventListener('keydown',e=>{
  }
  if(shade.innerHTML||menu.style.display==='block')return
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(e.shiftKey)askDialog();else{query.focus();query.select()}return}
- if(e.target===query&&!e.isComposing&&!/\b(from|to|is|has|filename|before|after|subject):/i.test(query.value)&&e.key==='Enter'&&query.value.trim()){e.preventDefault();askDialog(query.value.trim());askRun(false).catch(failure);return}
+ if(e.target===query&&!e.isComposing&&!/\b(from|to|is|has|filename|before|after|subject):/i.test(query.value)&&e.key==='Enter'&&query.value.trim()){e.preventDefault();clearTimeout(liveTimer);askDialog(query.value.trim());askRun(false).catch(failure);return}
  if(e.target===query||e.ctrlKey||e.metaKey||e.altKey)return
  if(!mode&&e.shiftKey&&['ArrowDown','ArrowUp'].includes(e.key)){
   e.preventDefault()
@@ -1005,7 +1173,7 @@ function bodyMatches(term,id){
     const hits=await api('searchBody',{terms})
     if(searchResults!==target)return
     for(const [k,v] of Object.entries(hits))target.set(k,new Set(v))
-    if(!mode&&(query.value||Object.hasOwn(custom,folder)))render()
+    if(!mode&&!isQuestion(query.value.trim())&&(query.value||Object.hasOwn(custom,folder)))render()
    }catch(e){failure(e)}
   },320)
  }
@@ -1145,11 +1313,7 @@ const starters=[
  {name:'Deliveries this week',q:'Deliveries this week'}
 ]
 const savedQuestions=()=>options.smartQuestions||[]
-const smartQuestions=()=>starters.concat(savedQuestions())
-function smartNav(){
- return '<div class="section"><span>AI Smart Views</span>'+grow+btn('Plus','New AI Smart View','askNew','small')+'</div>'+
- smartQuestions().map(({name,q},i)=>`<button class="navrow" data-act="smartRun:${i}" title="${esc(name+' · '+q)}">${icon('Sparkles')}<span class="ell">${esc(name)}</span></button>`).join('')
-}
+const smartQuestions=()=>starters.filter(item=>!sidePrefs().hidden?.includes(item.name)).concat(savedQuestions())
 function smartActions(){
  const q=$('#askText').value.trim(),i=savedQuestions().findIndex(x=>x.q===q)
  $('#saveSlot').innerHTML=!q?'':i>=0?button('Remove view','smartRemove:'+i):button('Save view','smartSave')
@@ -1164,7 +1328,7 @@ function smartSave(){
  $('#viewForm').onsubmit=e=>{
   e.preventDefault()
   const name=field.value.trim()
-  if(!name||smartQuestions().some(x=>x.name.toLowerCase()===name.toLowerCase()))return toast('Choose a unique view name')
+  if(!name||starters.concat(savedQuestions()).some(x=>x.name.toLowerCase()===name.toLowerCase()))return toast('Choose a unique view name')
   options.smartQuestions=[...savedQuestions(),{name,q}]
   persist();navigation();smartActions();toast('Saved to AI Smart Views')
  }
@@ -1177,7 +1341,7 @@ function askDialog(initial){
  modal('Ask mail',`<p class="meta">${esc(accounts[acct])} · Downloaded mail · Italian and English</p>
  <form id="askForm" class="flex"><input id="askText" aria-label="Question" maxlength="400" placeholder="Who last asked me to place an order?" required value="${esc(state.question)}"><button type="submit" class="primary">Search</button></form>
  <div class="flex examples">${button('Chi mi ha chiesto di fare un ordine?','askOrders')}${button('Who asked for samples?','askSamples')}</div>
- <div class="flex examples"><span class="meta">Try “Unread invoices from Marco last month” or “PDF di ieri”</span>${grow}<div id="saveSlot"></div></div>
+ <div class="flex examples"><span class="meta">Try “Mia at Example”, “Trova Mia di Example” or “PDF di ieri”</span>${grow}<div id="saveSlot"></div></div>
  <div id="askResults" aria-live="polite"></div>`,true)
  $('#askForm').onsubmit=e=>{e.preventDefault();askRun(false)}
  $('#askText').oninput=smartActions
@@ -1185,10 +1349,25 @@ function askDialog(initial){
  $('#askText').select()
  askDraw(state)
 }
+function contactResults(s,target){
+ const {contacts,hits,filters}=s.data
+ const list=s.person?hits.filter(m=>m.people.some(p=>p.address===s.person)):hits
+ const batch=list.slice(s.offset,s.offset+8)
+ const people=contacts.map(({name,address},i)=>
+  `<button data-act="contactFilter:${i}" class="${s.person===address?'on':''}" aria-pressed="${s.person===address}">${esc(name||address)}${name&&name!==address?'<small>'+esc(address)+'</small>':''}</button>`).join('')
+ target.innerHTML=`<p class="tip">From, To and CC · ${filters.map(esc).join(' · ')} · ${contacts.length} contact${contacts.length===1?'':'s'}</p>
+ <div class="askPeople">${people}</div>
+ ${!contacts.length?'<p class="tip">No matching addresses in this mailbox. Try a surname, an email address or All accounts.</p>':''}
+ <div class="flex askBar">${s.person?button('All contacts','contactFilter:all'):''}<span>${list.length} messages · Newest first</span>${grow}
+ ${list.length?s.offset+1+'–'+(s.offset+batch.length)+' / '+list.length:''}
+ ${s.offset?btn('ChevronLeft','Previous eight','askPrev'):''}${s.offset+8<list.length?btn('ChevronRight','Next eight','askNext'):''}</div>
+ ${batch.map(m=>`<button class="askHit" data-act="askOpen:${m.id}"><span class="flex"><b class="ell">${m.people.filter(p=>!s.person||p.address===s.person).map(p=>esc(p.role+' · '+p.address)).join(' · ')}</b>${grow}<time>${askDate(m)}</time></span><strong>${esc(m.title)}</strong><span>${m.headerOnly?'Header only':esc(m.excerpt)}</span><small>${esc(accounts[m.acct])} · From ${esc(m.name)}</small></button>`).join('')}`
+}
 function askDraw(s){
  if(s!==askState||!$('#askResults'))return
  const target=$('#askResults')
- if(!s.data){target.innerHTML='<p class="tip">'+esc(s.error||(s.busy?'Searching downloaded mail…':'Search across folders and subjects. '+(askModel()?'Your local model will summarize up to eight matches at a time.':'Set up a local model in Settings → Local AI for summaries.')) )+'</p>';return}
+ if(!s.data){target.innerHTML='<p class="tip">'+esc(s.error||(s.busy?'Searching locally… The first contact search builds an address index.':'Search across folders and subjects. '+(askModel()?'Your local model will summarize up to eight matches at a time.':'Set up a local model in Settings → Local AI for summaries.')) )+'</p>';return}
+ if(s.data.contact)return contactResults(s,target)
  const {scanned,partial,order,hits}=s.data
  const matches=hits.filter(m=>m.likely)
  const list=s.only?matches:hits
@@ -1216,7 +1395,7 @@ async function askRun(expand){
   s.busy=false
   if(s!==askState||!$('#askResults'))return
   askDraw(s)
-  if(askModel()&&s.data.hits.length)await askSum()
+  if(!s.data.contact&&askModel()&&s.data.hits.length)await askSum()
  }catch(e){s.error=e.message;s.busy=false;askDraw(s)}
 }
 async function askSum(){
@@ -1234,9 +1413,9 @@ function askPage(k){
  const s=askState={...old,busy:false,error:'',answer:'',offset:0}
  if(k==='askNext'||k==='askPrev')s.offset=old.offset+(k==='askNext'?8:-8)
  else s.only=k==='askLikely'
- s.found=new Set(s.data.hits.filter(m=>!s.only||m.likely).map(m=>m.id))
+ s.found=new Set(s.data.hits.filter(m=>(!s.only||m.likely)&&(!s.person||m.people.some(p=>p.address===s.person))).map(m=>m.id))
  askDraw(s)
- if(askModel())askSum()
+ if(!s.data.contact&&askModel())askSum()
 }
 async function askOpen(id){
  if(!byID(id))await reload()
@@ -1330,18 +1509,19 @@ $('#ics').onchange=async e=>{
 function handleLive(k,v,el,m){
  const run=p=>p.catch(failure)
  switch(k){
+ case 'sidebar':sideAction(v);break
  case 'smartRun':askDialog(smartQuestions()[+v].q);run(askRun(false));break
  case 'askNew':askDialog('');break
  case 'smartSave':smartSave();break
- case 'smartRemove':{
-  const item=savedQuestions()[+v]
-  if(item&&confirm('Remove “'+item.name+'” from Smart Views?')){
-   options.smartQuestions=savedQuestions().filter(x=>x!==item);persist();navigation();smartActions()
-  }
-  break
- }
+ case 'smartRemove':removeQuestion(savedQuestions()[+v]);break
  case 'askMail':askDialog();break
  case 'askOrders':case 'askSamples':$('#askText').value=el.textContent;run(askRun(false));break
+ case 'contactFilter':{
+  const addr=askState.data.contacts[+v]?.address
+  askState.person=askState.person===addr?null:addr
+  askPage('contactFilter')
+  break
+ }
  case 'askOpen':run(askOpen(+v));break
  case 'askLikely':case 'askAll':case 'askPrev':case 'askNext':askPage(k);break
  case 'askExpand':run(askRun(true));break

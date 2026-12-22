@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.1 · Preview · 22 December 2026
+
+- Index From, To and CC by address in the cached mailbox. Match names and domains on the same contact, with optional local interpretation for less structured questions.
+- Display address filters and matching messages, including cached headers.
+- Pin sidebar shortcuts, reorder rows and sections, delete saved AI searches and restore built-in views.
+- Keep the sidebar layout in the local profile during settings imports.
+
 ## 0.12 · Source baseline · 22 December 2026
 
 Imported the Windows x64 application and tests. The original package is kept separately.

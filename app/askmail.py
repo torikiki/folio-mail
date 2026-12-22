@@ -1,5 +1,6 @@
 """Read-only retrieval of bilingual evidence from the selected local cache."""
 import json,re,unicodedata
+import people_search as people
 from datetime import datetime
 from smart import parse_filters,accepts
 from engine import check,Problem
@@ -30,8 +31,27 @@ def search(store,p):
     check(0<len(q)<=400,'Ask a short question about your mail.')
     scope=int(p.get('account',0))
     query,filters,labels=parse_filters(norm(q))
+    plan = people.interpret(q)
+    if not plan and filters and 'sender' not in filters:
+        plan = people.interpret(query)
+    # Keep ordinary mail searches on the existing path. Common contact lookups
+    # never wait for an LLM. Ambiguous contact requests can use local Qwen.
+    model = store.get('settings',{}).get('model','')
+    interpreted = False
+    if not plan and people.INTENT.search(norm(q)) and model and 'cloud' not in model.lower():
+        try:
+            plan = people.model_plan(q, ollama(dict(task='contact',model=model,text=q)))
+            interpreted = bool(plan)
+        except (Problem,ValueError,TypeError,KeyError):
+            pass
+    if plan:
+        if filters.get('sender') == plan.get('domain') and 'sender' in filters:
+            labels.remove('From '+filters.pop('sender'))
+        if interpreted:
+            labels.append('Local AI')
+        return people.lookup(store, plan, scope, filters, labels)
     wants_request=bool(re.search(r'\b(?:ask\w*|request\w*|chiest\w*|richiest\w*|chiede\w*)\b',query))
-    STOP_EXTRA=set("with in on da di only also please just that contain contains includes include attachments attached during past by get give list most recent about containing regarding relating are were there that have has nella nello negli nelle dello dall dalla dal dell degli nell nel del durante tutte trova mostrami cerca posta messaggio ricevuto email mail riguardanti relative contenenti quelle quelli solo più piu recenti recente scorso scorsa questa questo".split())
+    STOP_EXTRA=set("search with in on da di only also please just that contain contains includes include attachments attached during past by get give list most recent about containing regarding relating are were there that have has nella nello negli nelle dello dall dalla dal dell degli nell nel del durante tutte trova mostrami cerca posta messaggio ricevuto email mail riguardanti relative contenenti quelle quelli solo più piu recenti recente scorso scorsa questa questo".split())
     topics=[pat for pat in TOPICS if re.search(pat,query)]
     extra=[w for w in re.findall(r'[\w-]+',query) if len(w)>1 and w not in STOP and w not in STOP_EXTRA and not any(re.search(t,w) for t in topics)][:10]
     terms=[r'\b'+re.escape(w)+r'\b' for w in extra]

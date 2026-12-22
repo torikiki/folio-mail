@@ -177,6 +177,7 @@ class Store:
         import watcher
         watcher.setup(self)
         self.search_lock=threading.Lock()
+        self.people_lock=threading.Lock()
         self.search_index=None
         self.search_cursor=None
     @contextmanager

@@ -8,6 +8,12 @@
 4. `app/recovery.py` handles snapshots and delivery history. `app/transfer.py` imports and exports selected settings. Treat these exports as private.
 5. `app/services.py` provides CalDAV, calendar parsing and the local Ollama client. `app/smart.py` and `app/askmail.py` implement search and mail questions.
 
+### Contact lookup
+
+`app/people_search.py` creates a derived SQLite index on the first contact search. Triggers enqueue inserted and changed message IDs. The next lookup drains queued IDs in batches of 500 using preview headers. Foreign keys remove index entries for deleted mail. Both the index and its queue live in the same profile as the cache. Local folder and account filters are checked at lookup time.
+
+The local model can return structured contact fields. The parser accepts only values present in the question. SQL values are bound separately. The model never chooses SQL, message IDs or mailbox scope.
+
 ## Test a checkout
 
 Use a clean virtual environment. From the repository root on Linux, run the following commands with Node 22+ and OpenSSL installed.

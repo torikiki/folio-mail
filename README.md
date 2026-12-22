@@ -4,6 +4,12 @@ AI-powered desktop email client for Windows. This private repository starts with
 
 [Windows user guide](docs/windows-0.12.txt) · [Architecture](docs/architecture.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
+## 0.12.1 Windows preview
+
+Press **Ctrl+Shift+K** and ask “Find Mia at Example” or “Trova Mia di Example”. Select a matching address to see its messages across From, To and CC. The first lookup builds a local SQLite index. The index refreshes when mail changes. Straightforward contact searches run without a model. More complex contact questions can use a configured local Ollama model.
+
+Right-click sidebar items to pin, move or remove an AI Smart View. Drag rows among siblings or drag headings to reorder groups. Pins stay at the top. Sidebar settings persist locally. Removing a view leaves mail untouched.
+
 ## What works in 0.12
 
 - Connect IMAP accounts, send over SMTP, import EML files and search cached mail.
