@@ -1,4 +1,5 @@
 """Folio desktop launcher and authenticated loopback transport."""
+import argparse
 import os, sys, time, threading, secrets, json, subprocess, webbrowser, traceback
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
@@ -80,7 +81,11 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.headers.get('Host')!=self.server.addr: return self.reply(403)
         if self.path=='/':
-            return self.reply(200,(BASE/'index.html').read_bytes(),'text/html; charset=utf-8')
+            page = (BASE/'index.html').read_bytes()
+            if self.server.test_profile:
+                page = page.replace(b'<title>Folio', b'<title>TEST | Folio', 1)
+                page = page.replace(b'</svg>Folio<span', b'</svg>Folio TEST<span', 1)
+            return self.reply(200,page,'text/html; charset=utf-8')
         if self.path=='/ui.js':
             return self.reply(200,(BASE/'ui.js').read_bytes(),'application/javascript; charset=utf-8')
         return self.reply(404)
@@ -106,17 +111,37 @@ class Handler(BaseHTTPRequestHandler):
         self.server.last=time.monotonic()
         self.reply(200,data)
 
-def create(directory):
+def create(directory, *, test_profile=False):
     directory.mkdir(exist_ok=True,parents=True,mode=0o700)
     srv=ThreadingHTTPServer(('127.0.0.1',0),Handler)
+    srv.test_profile = test_profile
     srv.addr='127.0.0.1:'+str(srv.server_port)
     srv.key=secrets.token_urlsafe(32)
     srv.store=Store(directory/'mail.db')
     srv.stop=threading.Event()
     srv.last=time.monotonic()
     return srv
-def run():
-    data=Path(os.environ['LOCALAPPDATA'])/'Folio' if os.name=='nt' else Path.home()/'.local/share/folio'
+
+def profile_directory(test_profile=False):
+    if os.name == 'nt':
+        root = Path(os.environ['LOCALAPPDATA'])
+        return root / ('Folio-Test' if test_profile else 'Folio')
+    return Path.home() / '.local' / 'share' / ('folio-test' if test_profile else 'folio')
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description='Launch Folio Mail', allow_abbrev=False)
+    parser.add_argument('--test-profile', action='store_true',
+                        help='Use a separate, persistent profile for development')
+    run(test_profile=parser.parse_args(argv).test_profile)
+
+
+def run(*, test_profile=False):
+    data = profile_directory(test_profile)
+    if test_profile:
+        if data.resolve() == profile_directory().resolve():
+            raise RuntimeError('Test profile resolves to the regular profile.')
+        print('TEST profile | Use synthetic data only. Network access is enabled.')
     data.mkdir(exist_ok=True,parents=True,mode=0o700)
     with open(data/'instance.lock','a+b') as handle:
         if os.name=='nt':
@@ -126,7 +151,7 @@ def run():
             except OSError:
                 (data/'reopen').touch()
                 return
-        srv=create(data)
+        srv=create(data, test_profile=test_profile)
         recovery.daily(srv.store)
         backup_check=time.monotonic()
         threading.Thread(target=srv.serve_forever,daemon=True).start()
@@ -163,4 +188,4 @@ def run():
         finally:
             srv.shutdown()
             srv.server_close()
-if __name__=='__main__': run()
+if __name__=='__main__': main()

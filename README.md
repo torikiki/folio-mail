@@ -13,7 +13,7 @@ AI-powered desktop email client for Windows. This private repository starts with
 
 ## Run from source
 
-Use a separate Windows test account for development. Opening Folio normally uses the same local profile as an installed copy. Back up your profile and quit any running version first. Avoid using live inboxes for tests.
+This development branch supports **--test-profile**. The command below uses a separate persistent database, backups and instance lock in `%LOCALAPPDATA%\Folio-Test`. Look for **Folio TEST** in the header. Use synthetic mail only. Network access still works, so any real accounts added here could send or sync live mail. Omitting the flag opens the regular profile.
 
 From PowerShell in a fresh checkout, use Python 3.12 and Node 22 or later. The tests also need OpenSSL on PATH. The bundled Windows release originally used Python 3.14.11.
 
@@ -22,7 +22,7 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 npm ci --ignore-scripts
 .\.venv\Scripts\python.exe tests/check.py
-.\.venv\Scripts\python.exe -B app/folio.py
+.\.venv\Scripts\python.exe -B app/folio.py --test-profile
 ```
 
 For offline exploration, choose **Import .eml** and use synthetic mail. To exit, choose **Settings → Quit Folio**. The Node packages support tests only. The Windows ZIP includes its own runtime and vendor directory for **Start Folio.cmd**. Those directories are excluded from Git, so use the Python command above in a checkout.
