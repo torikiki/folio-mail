@@ -12,9 +12,9 @@ from transfer import export_settings,transfer
 
 import recovery
 def dispatch(store,op,p):
-    if op in ('changes','cancelChange'):
+    if op in ('changes','cancelChange','keepLocal'):
         import mail_sync
-        if op=='cancelChange':mail_sync.cancel(store,p['ticket'])
+        if op!='changes':mail_sync.cancel(store,p['ticket'],op=='keepLocal')
         return mail_sync.review(store)
     if op=='pulse':
         import watcher
@@ -156,7 +156,7 @@ def run(*, test_profile=False):
         backup_check=time.monotonic()
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         url='http://'+srv.addr+'/#'+srv.key
-        print('Folio 0.12.2  |  Local mail engine running. Keep this window open.')
+        print('Folio 0.12.3  |  Local mail engine running. Keep this window open.')
         print('Use Settings > Quit Folio when finished. Ctrl+C also stops the server.')
         try:
             browser=None

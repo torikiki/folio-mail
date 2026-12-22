@@ -13,6 +13,7 @@ def marker(cl,a,box):
         v=re.search(rb'UIDVALIDITY (\d+)',line,re.I)
         n=re.search(rb'HIGHESTMODSEQ (\d+)',line,re.I)
         if v and n and int(n[1]):return [v[1].decode(),int(n[1]),a['limit']]
+    except imaplib.IMAP4.abort:raise
     except (imaplib.IMAP4.error,IndexError,TypeError):return
 
 def key(a,box):
@@ -29,6 +30,7 @@ def delta(s,cl,a,box,now,targets,saved):
             if ok!='OK' or not rows or rows[0] is None:return targets
             raw=re.sub(rb'\s*\(MODSEQ \d+\)\s*$',b'',rows[0],flags=re.I)
             changed=set(map(int,raw.split()))
+        except imaplib.IMAP4.abort:raise
         except (ValueError,imaplib.IMAP4.error):return targets
     return [uid for uid in targets if uid not in saved or uid in changed]
 

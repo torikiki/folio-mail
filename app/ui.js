@@ -557,13 +557,14 @@ function modal(title,html,wide=false){
  shade.querySelector('input,textarea,[contenteditable]')?.focus()
 }
 function close(){shade.style.display='none';shade.innerHTML='';activeDraft=null;src?.focus?.();if(deferredReload){deferredReload=false;reload().catch(failure)}}
-async function reviewChanges(ticket){
- if(ticket&&!confirm('Cancel this pending change and show the last known server state? If the server already applied it, the next sync will reflect that.'))return
+async function reviewChanges(ticket,keep=false){
+ if(keep&&!confirm('Keep the folder change only in Folio? This stops the pending move. It cannot undo any change already made on the server.'))return
+ if(ticket&&!keep&&!confirm('Cancel this pending change and show the last known server state? If the server already applied it, the next sync will reflect that.'))return
  await pending
- const rows=await api(ticket?'cancelChange':'changes',{ticket})
+ const rows=await api(keep?'keepLocal':ticket?'cancelChange':'changes',{ticket})
  if(ticket)await reload()
- const label=r=>r.field==='folder'?pretty(r.value):r.field==='unread'?(r.value?'Mark unread':'Mark read'):r.field==='flag'?(r.value?'Flag':'Unflag'):'Sent · '+r.value
- modal('Pending sync',`<p class="tip">Queued message changes and Sent copies. Up to 100 of each are shown. Draft copies are tracked separately in Sync activity.</p>${rows.map(r=>`<div class="section">${esc(box(r.acct)?.name||'')} · ${esc(label(r))}</div><div class="flex"><span class="ell grow">${esc(r.title||'(No subject)')}</span>${r.ticket?button('Cancel change','cancelChange:'+r.ticket):''}</div>`).join('')||'<p>No pending actions or Sent copies.</p>'}<hr>${button('Refresh','changes')}`)
+ const label=r=>r.field==='folder'?(r.source?r.source+' → ':'')+pretty(r.value):r.field==='unread'?(r.value?'Mark unread':'Mark read'):r.field==='flag'?(r.value?'Flag':'Unflag'):'Sent · '+r.value
+ modal('Pending sync',`<p class="tip">Queued message changes and Sent copies. Up to 100 of each are shown. Draft copies are tracked separately in Sync activity.</p>${rows.map(r=>`<div class="section">${esc(box(r.acct)?.name||'')} · ${esc(label(r))}</div><div class="flex"><span class="ell grow">${esc(r.title||'(No subject)')}</span>${r.ticket&&r.field==='folder'?button('Keep local','keepLocal:'+r.ticket):''}${r.ticket?button('Cancel change','cancelChange:'+r.ticket):''}</div>${r.attemptedTarget?'<p class="error">Check webmail for a possible copy in '+esc(r.attemptedTarget)+'. Further moves are paused for this message.</p>':''}`).join('')||'<p>No pending actions or Sent copies.</p>'}<hr>${button('Refresh','changes')}`)
 }
 async function outbox(){
  const rows=await api('history')
@@ -576,7 +577,7 @@ async function backups(manual=false){
 }
 function settings(){
  const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}">${v}</button>`).join('')
- modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.12.2 · Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.12.3 · Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
 }
 
 function extra(){
@@ -955,13 +956,13 @@ function duration(sec){
  return Math.floor(sec/3600)+'h '+Math.floor(sec%3600/60)+'m'
 }
 function report(s){
- const scanning=s.running&&['connecting','scanning'].includes(s.phase)
+ const scanning=s.running&&['connecting','scanning','reconnecting'].includes(s.phase)
  const waiting=s.running&&s.quiet>=12
  const remain=Math.max(0,s.total-s.done)
  const checks=!s.total
  const n=checks?s.checked:s.done,cap=checks?s.checks:s.total
  const pct=scanning||!cap?null:Math.min(100,Math.floor(100*n/cap))
- const label=({idle:'No sync yet',connecting:'Connecting',scanning:'Counting messages',checking:'Checking mail',reconnecting:'Connecting',downloading:'Downloading',finishing:'Finishing',complete:'Sync complete',partial:'Check sync'})[s.phase]
+ const label=({idle:'No sync yet',connecting:'Connecting',scanning:'Counting messages',checking:'Checking mail',reconnecting:'Reconnecting',downloading:'Downloading',finishing:'Finishing',complete:'Sync complete',partial:'Check sync'})[s.phase]
  const eta=!s.running?duration(s.elapsed||0):waiting?'Waiting for server':scanning?'Scanning…':!remain?'Final checks':s.eta==null?'Estimating…':'~'+duration(s.eta)+' left'
  const head=!s.running||scanning?label:checks?'Checked '+n+' / '+cap:n+' / '+cap+' · '+pct+'%'
  const track=`<span class="meterTrack" role="progressbar" aria-label="Sync progress" ${pct==null?'':'aria-valuenow="'+pct+'"'}><span class="meterFill ${s.running&&pct==null?'scan':''}" style="width:${pct==null?s.running?32:100:pct}%"></span></span>`
@@ -1113,7 +1114,9 @@ function setup(id){
  <div class="section">Mail synchronization</div>
  ${checkField('Two-way IMAP sync','twoWay',b.twoWay)}
  <p class="tip">New read, flag, Inbox, Archive and Trash actions affect other devices. Sent copies are checked on the server. Existing local moves are never replayed. Server read and flag status takes precedence when enabled.</p>
- <div id="draftSyncOptions">${checkField('Keep copies of new and edited drafts on the server','syncDrafts',b.syncDrafts)}
+ <div id="draftSyncOptions">${checkField('Use verified moves when MOVE is unavailable (UIDPLUS)','verifiedMoves',b.verifiedMoves)}
+ <p class="tip">Includes pending moves. Folio checks the server copy before removing the original. If interrupted, a copy can remain in both folders. Check Pending sync first.</p>
+ ${checkField('Keep copies of new and edited drafts on the server','syncDrafts',b.syncDrafts)}
  <p class="tip">Uploads unfinished text, Bcc and attachments to Drafts. Folio replaces only its own previous copies. Drafts created elsewhere are read-only here.</p></div>
  ${checkField('Sync all folders, including future folders','allFolders',b.allFolders)}
  ${fields?'<div class="section">Additional server folders</div><div class="folders">'+fields+'</div>':'<p class="tip">Inbox is always included. Choose individual folders after connecting.</p>'}
@@ -1140,6 +1143,8 @@ async function connect(id,el){
  const fields=['name','address','user','password','host','port','smtp','smtpPort','limit','signature']
  const p=Object.fromEntries(fields.map(k=>[k,$('#'+k).value]))
  p.twoWay=$('#twoWay').checked;p.syncDrafts=p.twoWay&&$('#syncDrafts').checked
+ p.verifiedMoves=p.twoWay&&$('#verifiedMoves').checked
+ if(p.verifiedMoves&&!box(id)?.verifiedMoves&&!confirm('Allow verified moves for '+p.address+'? This includes pending moves to Trash. Folio will copy each message and remove its original after verification. Review Pending sync first.'))return
  if(p.twoWay&&!box(id)?.twoWay&&!confirm('Enable two-way sync for '+p.address+'? New changes including moves to Trash will affect your server and phone. Previous local read and flag overrides will be cleared.'))return
  if(!p.twoWay&&box(id)?.twoWay&&!confirm('Stop writing to the server? Unsent changes and pending copy uploads will be cancelled. Copies already uploaded will stay on the server.'))return
  p.id=id;p.remember=!!$('#remember')?.checked
@@ -1657,7 +1662,7 @@ function handleLive(k,v,el,m){
  case 'previewSig':previewSignature();break
  case 'images':loadedImages.add(+v);reader();break
  case 'setup':setup(+v);break
- case 'changes':case 'cancelChange':run(reviewChanges(v));break
+ case 'changes':case 'cancelChange':case 'keepLocal':run(reviewChanges(v,k==='keepLocal'));break
  case 'outbox':run(outbox());break
  case 'backups':case 'backupNow':run(backups(k==='backupNow').catch(e=>{if($('#backupNow'))$('#backupNow').disabled=false;throw e}));break
  case 'manage':manage();break

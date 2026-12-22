@@ -1,5 +1,5 @@
 """Folio local data and mail adapters. IMAP changes require per-account opt-in. Folder management is explicit."""
-import base64, ctypes, email, hashlib, html, imaplib, json, os, re, smtplib, sqlite3, ssl, threading, time, uuid
+import socket, errno, base64, ctypes, email, hashlib, html, imaplib, json, os, re, smtplib, sqlite3, ssl, threading, time, uuid
 from contextlib import contextmanager, closing
 from email import policy, utils
 from email.message import EmailMessage
@@ -23,11 +23,23 @@ def tls():
     return ssl.create_default_context()
 def err(e):
     if isinstance(e,Problem): return str(e)
-    if isinstance(e,ssl.SSLError): return 'TLS verification failed. Check the server name, certificate and port.'
+    if isinstance(e,ssl.SSLCertVerificationError): return 'TLS certificate check failed. Verify the server name and certificate.'
+    if isinstance(e,ssl.SSLEOFError): return 'The secure connection closed unexpectedly.'
+    if isinstance(e,ssl.SSLError): return 'Secure connection failed. Check TLS settings and port.'
+    if isinstance(e,TimeoutError): return 'Connection timed out while waiting for a response.'
+    if isinstance(e,socket.gaierror): return 'Could not resolve the server name. Check DNS and the hostname.'
+    if isinstance(e,ConnectionRefusedError): return 'Connection refused. Check the server and port.'
+    if isinstance(e,ConnectionError): return 'The connection was interrupted.'
+    if isinstance(e,imaplib.IMAP4.readonly): return 'The server switched this folder to read-only mode.'
     if isinstance(e,imaplib.IMAP4.abort): return 'IMAP connection interrupted. Retry sync.'
     if isinstance(e,(imaplib.IMAP4.error,smtplib.SMTPAuthenticationError)): return 'Account rejected. Check the username, password, IMAP access and app-password requirements.'
     if isinstance(e,smtplib.SMTPException): return 'SMTP error. Check recipients and server settings. Verify delivery before retrying.'
-    if isinstance(e,OSError): return 'Connection or file error. Check the address, port and network, then try again.'
+    if isinstance(e,OSError):
+        code=getattr(e,'winerror',None) or e.errno
+        if e.errno==errno.ENOSPC:return 'Local storage is full. Free space before syncing again.'
+        if isinstance(e,PermissionError):return 'Access denied by the operating system. Check permissions.'
+        return 'Operating system error'+(' '+str(code) if code else '')+' ('+type(e).__name__+').'
+
     return 'Could not complete the operation ('+type(e).__name__+').'
 def protect(raw, inverse=False):
     """Use user-scoped Windows DPAPI. There is deliberately no plaintext fallback."""
@@ -373,7 +385,8 @@ def imap(a,pw):
         else: cl.authenticate('PLAIN',lambda _:('\0'+a['user']+'\0'+pw).encode())
         yield cl
     finally:
-        try: cl.logout()
+        try:
+            if not getattr(getattr(cl,'sock',None),'_closed',False):cl.logout()
         except Exception:
             try: cl.shutdown()
             except Exception:pass
@@ -403,6 +416,7 @@ def register(store,p):
     choices=p.get('selected') if idx else ['INBOX']
     a['selected']=[b['id'] for b in a['boxes'] if a['allFolders'] or b['id']=='INBOX' or b['id'] in (choices or [])]
     a['twoWay']=p.get('twoWay') is True
+    a['verifiedMoves']=a['twoWay'] and p.get('verifiedMoves') is True
     a['syncDrafts']=a['twoWay'] and p.get('syncDrafts') is True
     if a['twoWay']:
         for b in a['boxes']:
@@ -571,6 +585,55 @@ def sync_box(store,cl,a,box,plan,progress,reselect):
         import fast
         store.set(fast.key(a,box),marker)
 
+def interrupted(e):
+    if isinstance(e,imaplib.IMAP4.readonly):return False
+    return (isinstance(e,(TimeoutError,ConnectionError,ssl.SSLEOFError,imaplib.IMAP4.abort))
+            or isinstance(e,OSError) and e.errno in (errno.ENETRESET,errno.ENETDOWN,errno.ENETUNREACH,
+                                                      errno.ENOTCONN,errno.EHOSTUNREACH,errno.ETIMEDOUT))
+
+class ReadSession:
+    # Reconnect only for reads. Never replay a write after losing its response.
+    def __init__(self,stack,store,a):
+        self.stack,self.store,self.a=stack,store,a
+        self.client=None
+        self.reconnects=0
+
+    def get(self):
+        if self.client is None:
+            if self.reconnects:
+                self.store.progress.step(phase='reconnecting')
+                check(self.reconnects<=4,'Several IMAP interruptions. Sync again when the connection is stable.')
+            try:
+                self.client=self.stack.enter_context(imap(self.a,self.store.password(self.a['id'])))
+            except Exception as e:
+                if not self.reconnects:raise
+                raise Problem('Could not reconnect. '+err(e)) from e
+            if self.reconnects and getattr(self.client,'sock',None):
+                self.client.sock.settimeout(60)
+        return self.client
+
+    def discard(self):
+        self.reconnects+=1
+        # A timed-out stream cannot safely process another command, even LOGOUT.
+        if getattr(self.client,'sock',None):
+            try:self.client.shutdown()
+            except OSError:pass
+        self.client=None
+        self.stack.close()
+
+    def scan(self,b):
+        for attempt in range(2):
+            cl=self.get()
+            self.store.progress.step(phase='scanning',folder=b['name'])
+            try:return scan_folder(self.store,cl,self.a,b)
+            except Exception as e:
+                if not interrupted(e):raise
+                self.discard()
+                if attempt:raise
+                # Avoid repeating an optional STATUS or MODSEQ request after a timeout.
+                caps=self.a.get('_caps',getattr(cl,'capabilities',()))
+                self.a['_caps']=set(caps)-{'CONDSTORE'}
+
 def run_sync(store,ids):
     from contextlib import ExitStack
     job=store.progress
@@ -584,7 +647,8 @@ def run_sync(store,ids):
             try:
                 # Retain a single connection for the usual single-account case.
                 with ExitStack() as session:
-                    client=session.enter_context(imap(a,store.password(a['id'])))
+                    reads=ReadSession(session,store,a)
+                    client=reads.get()
                     if a.get('allFolders'):
                         fresh=list_boxes(client)
                         with store.db() as c:
@@ -598,42 +662,51 @@ def run_sync(store,ids):
                                 a['selected']=new['selected']=[f['id'] for f in fresh]
                                 c.execute('update account set data=? where id=?',(dumps(new),a['id']))
                     import mail_sync
-                    mail_sync.flush(store,client,a)
+                    try:mail_sync.flush(store,client,a)
+                    except Exception as e:
+                        if not interrupted(e):raise
+                        job.issue(a['name']+' · Upload interrupted. Check Pending sync and webmail. '+err(e))
+                        reads.discard()
                     for b in a['boxes']:
                         if b['id'] not in a['selected']:continue
                         job.step(phase='scanning',folder=b['name'])
-                        try: plan=scan_folder(store,client,a,b)
+                        try: plan=reads.scan(b)
                         except Exception as e:
-                            job.issue(a['name']+' / '+b['name']+' · '+err(e))
+                            job.issue(a['name']+' / '+b['name']+' · Folder scan · '+err(e))
+                            if reads.client is None and (reads.reconnects>=4 or not interrupted(e)):
+                                raise Problem('Sync stopped for this account. Retry when connected.') from e
                             continue
                         finally: job.inc(scanned=1)
                         validity,targets,saved,stale,marker=plan
                         job.inc(total=sum(uid not in saved for uid in targets),checks=len(targets))
                         entries.append((b,plan))
                     if len(accounts)==1:
-                        transfer(store,a,client,entries,True)
+                        transfer(store,a,reads,entries,True)
                     elif entries: planned.append((a,entries))
             except Exception as e: job.issue(a['name']+' · '+err(e))
         # Reconnect for each account so a long first download cannot expire later sessions.
         for a,entries in planned:
             job.step(phase='reconnecting',account=a['name'],folder='')
             try:
-                with imap(a,store.password(a['id'])) as client:
-                    transfer(store,a,client,entries,False)
+                with ExitStack() as session:
+                    transfer(store,a,ReadSession(session,store,a),entries,False)
             except Exception as e: job.issue(a['name']+' · '+err(e))
         job.step(phase='finishing')
     except Exception as e: job.issue(err(e))
     finally: job.finish()
 
-def transfer(store,a,client,entries,reuse):
+def transfer(store,a,reads,entries,reuse):
     progress=store.progress
     for b,plan in entries:
+        client=reads.get()
         progress.inc(folderNumber=1)
         progress.step(phase='checking',folder=b['name'])
         try:
             sync_box(store,client,a,b,plan,progress,
                      not (reuse and len(a['selected'])==1))
-        except Exception as e: progress.issue(a['name']+' / '+b['name']+' · '+err(e))
+        except Exception as e:
+            progress.issue(a['name']+' / '+b['name']+' · Reading mail · '+err(e))
+            if interrupted(e):reads.discard()
 
 def start_sync(store,ids):
     with folder_lock:return _start_sync(store,ids)

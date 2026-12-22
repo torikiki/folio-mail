@@ -60,7 +60,8 @@ def backup(store,manual=False):
                 out.execute('pragma journal_mode=delete')
                 # Restored snapshots must never replay historical IMAP operations.
                 with out:
-                    out.execute("update account set data=json_set(data,'$.twoWay',json('false'),'$.syncDrafts',json('false')) where id>1")
+                    out.execute("update account set data=json_set(data,'$.twoWay',json('false'),'$.syncDrafts',json('false'),'$.verifiedMoves',json('false')) where id>1")
+                    out.execute('delete from move_attempt')
                     out.execute('delete from pending')
                     out.execute('delete from outgoing')
                     out.execute('delete from mirrors')

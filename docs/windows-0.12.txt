@@ -9,6 +9,28 @@ build uses the same profile at %LOCALAPPDATA%\Folio under your Windows
 account. Session-only passwords must be entered again. If the previous
 version is still running, Windows may simply reopen that version.
 
+SYNC IN 0.12.2
+
+Folio retries an interrupted folder scan once on a fresh connection. If the
+folder still fails, Sync activity identifies the stage and error. A failed
+download can resume from cached mail on the next sync.
+
+Review Settings > Pending sync. Keep local preserves the folder change in
+Folio only. Cancel change restores the last known server state. Neither
+option reverses changes already made on the server.
+
+For a server with UIDPLUS but no MOVE, you can enable Use verified moves
+under Settings > Accounts > your account > Two-way IMAP sync. The option
+starts off. Review pending moves first, including Trash. Enabling this
+option applies to queued and future moves. The list shows up to 100 changes.
+
+Folio checks the destination folder identity, the specific UID returned
+by the server and the message size. It rechecks the source folder and
+message before removing just that original. This takes several steps.
+An interruption may leave two copies. If a move is uncertain, check both
+folders in webmail before clearing it. Without either extension, choose
+Keep local or Cancel change and make any server move in webmail.
+
 TWO-WAY SYNC IN 0.12
 
 0.12 includes 0.11. Install 0.12 directly. Keep the 0.10 folder separate.
@@ -32,14 +54,14 @@ What changes
   read and flag overrides are cleared. Previous local folder moves stay local.
   No past Archive or Trash action is uploaded. Only new actions are queued.
 • New Read, Unread and Flag actions use IMAP flags. Archive, Trash, Inbox and
-  custom folder moves require IMAP MOVE. Select additional folders in Accounts.
+  custom folder moves prefer IMAP MOVE. Select additional folders in Accounts.
   Use More or right-click > Move to folder for a synced custom folder in the
-  same account. Select multiple messages first for a bulk move. Regular mail
-  is never permanently purged by Folio. Server Trash retention still applies.
+  same account. Select multiple messages first for a bulk move. Server Trash
+  retention rules still apply.
 • The server must have a unique matching destination. Common English and
   Italian names and server-designated special folders are recognized. Sent,
   Trash and Archive are selected automatically where detected. Folio does
-  not create missing special folders. Without MOVE, moves stay pending.
+  not create missing special folders. See the verified move option above.
 • Check Settings > Sync activity for failures and Settings > Pending sync
   for queued actions and Sent copies. Pending flags and moves persist across
   restarts. Cancel change removes a queued request. Actions already applied
