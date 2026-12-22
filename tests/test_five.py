@@ -90,8 +90,8 @@ class Five(unittest.TestCase):
         i=self.s.register(account(),'demo')
         self.assertRaises(engine.Problem,services.trusted_url,'imap.demo.test','https://imap.demo.test/','https://elsewhere.test/')
         root=ElementTree.fromstring
-        items=[('https://imap.demo.test/',root('<x xmlns:d="DAV:"><d:current-user-principal><d:href>/max</d:href></d:current-user-principal></x>')),
-               ('https://imap.demo.test/max',root('<x xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><c:calendar-home-set><d:href>/events/</d:href></c:calendar-home-set></x>')),
+        items=[('https://imap.demo.test/',root('<x xmlns:d="DAV:"><d:current-user-principal><d:href>/sam</d:href></d:current-user-principal></x>')),
+               ('https://imap.demo.test/sam',root('<x xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><c:calendar-home-set><d:href>/events/</d:href></c:calendar-home-set></x>')),
                ('https://imap.demo.test/events/',root('<x xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/events/main</d:href><d:displayname>Work</d:displayname><d:resourcetype><c:calendar/></d:resourcetype></d:response></x>'))]
         with patch.object(services,'propfind',side_effect=items),patch.object(services,'cal_read',return_value=[dict(title='Meeting')]) as reads:
             req=dict(op='auto',year=2026,month=12)

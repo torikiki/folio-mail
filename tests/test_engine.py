@@ -6,10 +6,10 @@ import folio,engine,services
 from engine import *
 import http.client
 
-msg=b'From: Test <person@example.test>\r\nTo: max@example.test\r\nSubject: =?utf-8?Q?Caff=C3=A8?=\r\nMessage-ID: <aa@foo>\r\nDate: Fri, 18 Dec 2026 10:00:00 +0100\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><head><style>.bad{width:7px}</style></head><body><p>Hi Max!</p><script>hidden</script></body></html>'
+msg=b'From: Test <person@example.test>\r\nTo: sam@example.test\r\nSubject: =?utf-8?Q?Caff=C3=A8?=\r\nMessage-ID: <aa@foo>\r\nDate: Fri, 18 Dec 2026 10:00:00 +0100\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><head><style>.bad{width:7px}</style></head><body><p>Hi Sam!</p><script>hidden</script></body></html>'
 cal='BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:abc\r\nDTSTART:20261221T100000Z\r\nDTEND:20261221T110000Z\r\nRRULE:FREQ=DAILY;COUNT=3\r\nSUMMARY:Session\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n'
 def draftdata(i=1):
-    return dict(acct=i,to='person@example.test',cc='',bcc='b@example.test',key='test-draft1',title='Meeting',body='Hi\nMax',html='<b>Hi</b>',files=[dict(name='paper.csv',data=encoded(b'1,2'))],refs=['<aa@foo>'],confirmed=True)
+    return dict(acct=i,to='person@example.test',cc='',bcc='b@example.test',key='test-draft1',title='Meeting',body='Hi\nSam',html='<b>Hi</b>',files=[dict(name='paper.csv',data=encoded(b'1,2'))],refs=['<aa@foo>'],confirmed=True)
 class Local(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory()
@@ -23,7 +23,7 @@ class Local(unittest.TestCase):
         view=Store(self.s.path).snapshot()['messages']
         self.assertEqual(len(view),1)
         self.assertEqual(view[0]['title'],'Caffè')
-        self.assertEqual(view[0]['body'],'Hi Max!')
+        self.assertEqual(view[0]['body'],'Hi Sam!')
         self.assertTrue(view[0]['flag'])
         self.assertFalse(view[0]['unread'])
         self.s.update(i,dict(folder='Snoozed',wakeAt=1))
@@ -35,7 +35,7 @@ class Local(unittest.TestCase):
         self.assertEqual(self.s.attachment(i,0),('paper.csv',b'1,2'))
         p['files']=[dict(id=i,idx=0)]
         self.assertEqual(i,draft(self.s,p))
-        m,recips=build(dict(address='max@local.test'),p,draft_parts(self.s,p))
+        m,recips=build(dict(address='sam@local.test'),p,draft_parts(self.s,p))
         self.assertIsNone(m['Bcc'])
         self.assertIn('b@example.test',recips)
         data,files=parse(m.as_bytes())
@@ -170,12 +170,12 @@ class MailServer(unittest.TestCase):
             store=Store(t+'/db')
             try:
                 with patch.object(engine.imaplib,'IMAP4',I),patch.object(engine.smtplib,'SMTP_SSL',S),patch.object(engine,'tls',return_value=client):
-                    i=register(store,dict(address='max@example.test',host='localhost',port=143,smtp='localhost',smtpPort=465,password='demo-only'))
+                    i=register(store,dict(address='sam@example.test',host='localhost',port=143,smtp='localhost',smtpPort=465,password='demo-only'))
                     self.assertFalse(outgoing.sent)
                     self.assertNotIn('demo-only',dumps(store.snapshot()))
                     self.assertEqual(store.account(i)['boxes'][1]['role'],'Sent')
                     self.assertEqual(sync(store,i)['added'],1)
-                    self.assertEqual(store.snapshot()['messages'][0]['body'],'Hi Max!')
+                    self.assertEqual(store.snapshot()['messages'][0]['body'],'Hi Sam!')
                     incoming.flags=b'\\Seen'
                     self.assertEqual(sync(store,i)['added'],0)
                     self.assertFalse(store.snapshot()['messages'][0]['unread'])
@@ -185,7 +185,7 @@ class MailServer(unittest.TestCase):
                     messages=store.snapshot()['messages']
                     self.assertEqual(len(messages),1);self.assertEqual(messages[0]['partial'],3*MIB)
                     fetch_body(store,messages[0]['id'])
-                    self.assertEqual(store.snapshot()['messages'][0]['body'],'Hi Max!')
+                    self.assertEqual(store.snapshot()['messages'][0]['body'],'Hi Sam!')
                     incoming.uids=b''
                     sync(store,i)
                     self.assertEqual(store.snapshot()['messages'],[])
