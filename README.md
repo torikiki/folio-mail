@@ -4,6 +4,12 @@ AI-powered desktop email client for Windows. This private repository starts with
 
 [Windows user guide](docs/windows-0.12.txt) · [Architecture](docs/architecture.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
 
+## 0.12.2 Windows preview
+
+**Waiting for reply** shows one outstanding sent message per linked conversation. Sync Inbox, Sent and any folders where you keep replies. Folio uses cached reply headers across folders. When headers are missing it looks for a reply prefix, matching subject and matching email address in the same mailbox within 60 days. **Needs attention** also checks the IMAP Answered flag. The first sync refreshes flag metadata for older caches.
+
+In either view, click a row’s checkmark, press **D**, or choose **Dismiss** in the reader or selection menu. Shift-click or Ctrl-click to select multiple messages. Dismissal stays local and leaves new messages eligible. Use **Undo** within eight seconds or open the original message and choose **More actions → Undo dismissal**.
+
 ## 0.12.1 Windows preview
 
 Press **Ctrl+Shift+K** and ask “Find Mia at Example” or “Trova Mia di Example”. Select a matching address to see its messages across From, To and CC. The first lookup builds a local SQLite index. The index refreshes when mail changes. Straightforward contact searches run without a model. More complex contact questions can use a configured local Ollama model.

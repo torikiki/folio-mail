@@ -25,7 +25,7 @@ npm ci --ignore-scripts
 .venv/bin/python tests/check.py
 ```
 
-The Python tests use temporary stores, local network fixtures and simulated servers. The four Node suites cover selection, attachments, sync controls and DOM integration with a temporary Python backend. Running the desktop application is a separate manual check.
+The Python tests use temporary stores, local network fixtures and simulated servers. The five Node suites cover selection, attachments, sync controls, follow-up matching and DOM integration with a temporary Python backend. Running the desktop application is a separate manual check.
 
 ## Release checks
 

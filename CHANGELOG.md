@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.2 · Preview · 22 December 2026
+
+- Resolve linked replies across cached folders, account for clock differences and consolidate repeated Sent entries. Fall back to the correspondent and subject for replies with missing headers.
+- Use the IMAP Answered flag for automatic Needs attention suggestions. Older CONDSTORE caches refresh their flag metadata once.
+- Dismiss one or several messages in either view with a checkmark, Dismiss or D. Undo immediately or restore from the original message. Dismissal stays local.
+- Tested with synthetic mail on Linux using Python 3.12 and Node 24, including SQLite and a simulated IMAP server. Windows launch and live mailbox behavior still need verification.
+
 ## 0.12.1 · Preview · 22 December 2026
 
 - Index From, To and CC by address in the cached mailbox. Match names and domains on the same contact, with optional local interpretation for less structured questions.

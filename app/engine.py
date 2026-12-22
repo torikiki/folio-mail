@@ -268,7 +268,7 @@ class Store:
         return self.update_many([i],values)
     def update_many(self,ids,values):
         check(isinstance(ids,list) and ids and all(type(i) is int and i>0 for i in ids),'Invalid message selection.')
-        patch={k:v for k,v in values.items() if k in ('flag','folder','unread','wakeAt','needs','label','pin','muted','waiting')}
+        patch={k:v for k,v in values.items() if k in ('flag','folder','unread','wakeAt','needs','label','pin','muted','waiting','dismissed')}
         with self.db() as c:
             c.execute('begin immediate')
             import mail_sync
@@ -535,10 +535,10 @@ def sync_box(store,cl,a,box,plan,progress,reselect):
                 continue
             size,flags=meta[uid]
             flags={v.lower() for v in flags}
-            patch=dict(unread=b'\\seen' not in flags,flag=b'\\flagged' in flags)
+            patch=dict(unread=b'\\seen' not in flags,flag=b'\\flagged' in flags,answered=b'\\answered' in flags)
             if uid in saved:
                 old=records.get(saved[uid])
-                if old and any(old.get(k)!=v for k,v in patch.items()):
+                if old and any(old.get(k,False if k=='answered' else None)!=v for k,v in patch.items()):
                     with store.db() as c:
                         c.execute('begin immediate')
                         row=c.execute('select data from message where id=?',(saved[uid],)).fetchone()

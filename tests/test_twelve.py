@@ -124,6 +124,21 @@ class TwoWay(unittest.TestCase):
         self.id=self.s.snapshot()['messages'][0]['id']
         sv.log.clear()
     def sync(self):return engine.sync(self.s,self.i)
+    def test_follow_up_is_local(self):
+        self.assertFalse(self.s.update_many([self.id],dict(dismissed=True)))
+        self.assertEqual(mail_sync.pending_count(self.s),0)
+        self.sv.mail['INBOX']['5'][1].add(b'\\Answered')
+        self.sv.seq+=1
+        self.sv.changed={'5'}
+        self.sync()
+        reopened=engine.Store(Path(self.s.path))
+        row=fast.state(reopened,{})['messages'][0]
+        self.assertTrue(row['dismissed'] and row['answered'] and row['unread'])
+        self.assertFalse(row['flag'])
+        self.assertEqual(row['folder'],'Inbox')
+        self.assertFalse(any(x.startswith(('UID MOVE','UID STORE','UID COPY','EXPUNGE')) for x in self.sv.log))
+        self.assertFalse(reopened.update_many([self.id],dict(dismissed=False)))
+        self.assertFalse(reopened.snapshot()['messages'][0]['dismissed'])
     def test_roundtrip(self):
         s=self.s;sv=self.sv
         self.sync()

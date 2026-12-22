@@ -136,6 +136,10 @@ body.focus #app{grid-template-columns:1fr}body.focus :is(nav,aside,.handle){disp
 .spin .i{animation:rotate 1.5s linear infinite}@keyframes rotate{to{transform:rotate(360deg)}}
 .modal .formend{margin-top:16px}.modal h2{overflow-wrap:anywhere}.modal textarea.sig{min-height:64px;height:72px;font-size:12px}
 #toast{max-width:min(580px,93vw);overflow-wrap:anywhere}
+#toast button{display:inline-flex;margin-left:14px;color:var(--a);font-weight:600}
+.entry .dismissRow{align-self:center;border:1px solid var(--line);border-radius:50%;width:26px;height:26px}
+.dismissMail{font-weight:540;gap:5px;padding:5px 9px;color:var(--a);background:var(--active)}
+.dismissMail:hover,.entry .dismissRow:hover,.entry .dismissRow:focus-visible{color:#93e5c4;background:#25403b;border-color:#48796d}
 #body{background:#17181e}.modal .field>p{margin:0 0 8px}
 .event{white-space:normal;display:block;text-align:left;width:100%;font-size:11px}
 .modal .check span{flex:1;overflow-wrap:anywhere}

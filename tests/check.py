@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def main():
     env = dict(os.environ, PYTHON=sys.executable, PYTHONDONTWRITEBYTECODE="1")
     commands = [[sys.executable, "-B", "-m", "unittest", "discover", "-s", "tests"]]
-    for suite in ("selection", "attachments", "sync_ui", "interface"):
+    for suite in ("selection", "attachments", "sync_ui", "followups", "interface"):
         commands.append(["node", f"tests/{suite}.cjs"])
     for command in commands:
         print("Running", *command, flush=True)

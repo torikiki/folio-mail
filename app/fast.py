@@ -16,7 +16,8 @@ def marker(cl,a,box):
     except (imaplib.IMAP4.error,IndexError,TypeError):return
 
 def key(a,box):
-    return 'modseq:'+str(a['id'])+':'+box['id']
+    # Refresh legacy flag snapshots once to include IMAP Answered.
+    return 'modseq:v2:'+str(a['id'])+':'+box['id']
 
 def delta(s,cl,a,box,now,targets,saved):
     before=s.get(key(a,box))

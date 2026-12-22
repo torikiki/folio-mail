@@ -179,6 +179,19 @@ async function test(line){
  act('contactFilter:all')
  assert.equal(t.document.querySelectorAll('.askHit').length,2)
  act('close')
+ // A row check must not open the message or enqueue any IMAP actions.
+ act('view:Needs attention')
+ const dismiss=sel('aside .dismissRow')
+ assert(dismiss)
+ const dismissedId=Number(dismiss.dataset.act.split(':')[1])
+ const message=async()=>(await post({opName:'state'})).messages.find(m=>m.id===dismissedId)
+ const before=await message()
+ dismiss.click();await t.drain()
+ assert.deepEqual(await message(),{...before,dismissed:true})
+ assert(!sel('[data-act="dismiss:'+dismissedId+'"]'))
+ sel('#toast button').click();await t.drain()
+ assert.deepEqual(await message(),{...before,dismissed:false})
+ assert(sel('[data-act="dismiss:'+dismissedId+'"]'))
  assert.deepEqual(errors,[])
  }finally{t.close()}
  }finally{w.close()}
