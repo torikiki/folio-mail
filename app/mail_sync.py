@@ -9,6 +9,7 @@ def setup(s):
     with s.db() as c:
         c.executescript("""
         create table if not exists pending(id integer references message on delete cascade, field text, value text, ticket text, primary key(id,field));
+        create table if not exists move_attempt(id integer primary key references message on delete cascade, target text);
         create table if not exists outgoing(acct integer references account on delete cascade, key text, mid text, raw blob,
           attempted integer default 0, primary key(acct,key));
         create table if not exists mirrors(acct integer references account on delete cascade, key text, revision text,
@@ -90,10 +91,60 @@ def ack(s,r,target=None,mapping=None):
                 # The destination UID is unknown. Reconcile from both server folders.
                 c.execute('delete from message where id=?',(r['id'],))
                 return
+            c.execute('delete from move_attempt where id=?',(r['id'],))
             c.execute('update message set box=?,validity=?,uid=? where id=?',('imap:'+target,*mapping,r['id']))
         data[field]=value
         c.execute('update message set data=?,local=? where id=?',(dumps(data),dumps(local),r['id']))
         cache_preview(c,r['id'],data)
+
+REVIEW_MOVE='A previous move may have copied mail. Check both folders in webmail and review Pending sync. No automatic repeat.'
+
+def copy_mapping(cl,uid):
+    lines=cl.response('COPYUID')[1]
+    if not lines or len(lines)!=1 or not lines[0]:return
+    values=lines[0].split()
+    if (len(values)==3 and values[1]==uid.encode() and
+        all(re.fullmatch(rb'[1-9][0-9]{0,9}',v) and int(v)<=4294967295 for v in values)):
+        return values[0].decode(),values[2].decode()
+
+def message_size(cl,uid):
+    ok,rows=cl.uid('FETCH',uid,'(UID FLAGS RFC822.SIZE)')
+    check(ok=='OK','Could not check the message.')
+    for line in rows:
+        if not isinstance(line,bytes):continue
+        found=re.search(rb'\bUID (\d+)\b',line,re.I)
+        size=re.search(rb'\bRFC822.SIZE (\d+)\b',line,re.I)
+        if found and found[1]==uid.encode() and size and re.search(rb'\bFLAGS \(',line):
+            if b'\\deleted' not in {f.lower() for f in engine.imaplib.ParseFlags(line)}:
+                return int(size[1])
+
+def verified_move(s,cl,r,target):
+    # Source is selected read-write and its UIDVALIDITY has already been checked.
+    uid=r['uid']
+    size=message_size(cl,uid)
+    check(size is not None,'Could not verify the source message. No copy attempted.')
+    cl.response('COPYUID')
+    with s.db() as c:
+        c.execute('begin immediate')
+        check(c.execute('select 1 from pending where ticket=?',(r['ticket'],)).fetchone(),'Move changed. Sync again.')
+        # Commit before COPY. Losing any reply must never cause another automatic COPY.
+        check(c.execute('insert or ignore into move_attempt values(?,?)',(r['id'],target)).rowcount,REVIEW_MOVE)
+    ok,_=cl.uid('COPY',uid,quote(target))
+    if ok=='NO':
+        with s.db() as c:c.execute('delete from move_attempt where id=?',(r['id'],))
+        raise Problem('Server refused the copy. Original left in place.')
+    check(ok=='OK',REVIEW_MOVE)
+    mapping=copy_mapping(cl,uid)
+    check(mapping,'No exact COPYUID received. Original left in place. '+REVIEW_MOVE)
+    select(cl,target,False,mapping[0])
+    check(message_size(cl,mapping[1])==size,'Destination check failed. Original left in place. '+REVIEW_MOVE)
+    select(cl,r['box'][5:],True,r['validity'])
+    check(message_size(cl,uid)==size,'Source changed. '+REVIEW_MOVE)
+    with s.db() as c:
+        check(c.execute('select 1 from pending where ticket=?',(r['ticket'],)).fetchone(),REVIEW_MOVE)
+    check(cl.uid('STORE',uid,'+FLAGS.SILENT',r'(\Deleted)')[0]=='OK',REVIEW_MOVE)
+    check(cl.uid('EXPUNGE',uid)[0]=='OK',REVIEW_MOVE)
+    return mapping
 
 def upload_actions(s,cl,a,caps):
     with s.db() as c:
@@ -123,13 +174,17 @@ def upload_actions(s,cl,a,caps):
                 target=destination(a,val)
                 mapping=None
                 if name!=target:
-                    check('MOVE' in caps or 'IMAP4REV2' in caps,'Server lacks MOVE. Folder changes are pending. No copy or deletion attempted.')
-                    cl.response('COPYUID')
-                    check(cl.uid('MOVE',uid,quote(target))[0]=='OK','Server declined move to '+val+'.')
-                    code=cl.response('COPYUID')[1][0] or b''
-                    parts=code.split()
-                    if len(parts)==3 and parts[1]==uid.encode() and all(v.isdigit() for v in parts):
-                        mapping=(parts[0].decode(),parts[2].decode())
+                    with s.db() as c:
+                        check(not c.execute('select 1 from move_attempt where id=?',(r['id'],)).fetchone(),REVIEW_MOVE)
+                    if 'MOVE' in caps or 'IMAP4REV2' in caps:
+                        cl.response('COPYUID')
+                        check(cl.uid('MOVE',uid,quote(target))[0]=='OK','Server declined move to '+val+'.')
+                        mapping=copy_mapping(cl,uid)
+                    else:
+                        check('UIDPLUS' in caps,a['name']+' · No MOVE or UIDPLUS. No copy or deletion attempted. Use Settings → Pending sync to keep the move local or cancel it.')
+                        check(a.get('verifiedMoves'),a['name']+' · No MOVE. Review Pending sync, then enable verified moves in Accounts to use UIDPLUS. No copy or deletion attempted.')
+                        active=None  # The verification opens another folder, including on failure.
+                        mapping=verified_move(s,cl,r,target)
                 ack(s,r,target,mapping)
             else:
                 add=val if field=='flag' else not val
@@ -253,20 +308,27 @@ def flush(s,cl,a):
 
 def review(s):
     with s.db() as c:
-        rows=[dict(r) for r in c.execute("""select m.acct,json_extract(m.data,'$.title') title,
-            p.ticket,p.field,p.value from pending p join message m on m.id=p.id order by p.rowid limit 100""")]
-        for row in rows:row['value']=json.loads(row['value'])
+        rows=[dict(r) for r in c.execute("""select m.acct,substr(m.box,6) source,json_extract(m.data,'$.title') title,
+            p.ticket,p.field,p.value,x.target attemptedTarget from pending p join message m on m.id=p.id
+            left join move_attempt x on x.id=p.id and p.field='folder' order by p.rowid limit 100""")]
+        for row in rows:
+            row['value']=json.loads(row['value'])
+            row['source']=engine.displaybox(row['source'])
+            if row['attemptedTarget']:row['attemptedTarget']=engine.displaybox(row['attemptedTarget'])
         for r in c.execute("""select o.acct,a.title,o.attempted from outgoing o left join attempts a on a.ticket=o.key limit 100"""):
             rows.append(dict(acct=r['acct'],title=r['title'],field='Sent',value='Checking server' if r['attempted'] else 'Awaiting upload'))
     return rows
 
-def cancel(s,ticket):
+def cancel(s,ticket,keep_local=False):
     with engine.folder_lock,s.db() as c:
         check(not s.progress.snapshot()['running'],'Wait for the current sync to finish.')
         c.execute('begin immediate')
         r=c.execute('select m.id,m.local,p.field,p.value from pending p join message m on m.id=p.id where p.ticket=?',(ticket,)).fetchone()
         check(r,'This change is no longer pending. Refresh the list.')
         local=json.loads(r['local'])
-        if local.get(r['field'])==json.loads(r['value']):local.pop(r['field'],None)
+        if keep_local:
+            check(r['field']=='folder' and local.get('folder')==json.loads(r['value']),'Only pending folder moves can be kept local.')
+        elif local.get(r['field'])==json.loads(r['value']):local.pop(r['field'],None)
+        if r['field']=='folder':c.execute('delete from move_attempt where id=?',(r['id'],))
         c.execute('update message set local=? where id=?',(dumps(local),r['id']))
         c.execute('delete from pending where ticket=?',(ticket,))

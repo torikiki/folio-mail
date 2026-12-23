@@ -78,8 +78,8 @@ function match(m,key,search=''){
  if(Object.hasOwn(folders,key))return m.folder===key
  if(['Trash','Drafts'].includes(m.folder))return false
  switch(key){
-  case 'Needs attention':return m.needs&&!m.muted&&m.folder==='Inbox'
-  case 'Waiting for reply':return m.waiting&&m.folder==='Sent'
+  case 'Needs attention':return m.needs&&!m.dismissed&&!m.muted&&m.folder==='Inbox'
+  case 'Waiting for reply':return m.waiting&&!m.dismissed&&m.folder==='Sent'
   case 'Flagged':return m.flag
   case 'People':return !m.out&&!m.news&&!/no.?reply|notifications?@/i.test(m.address)&&m.folder==='Inbox'
   case 'Newsletters':return m.news
@@ -105,17 +105,21 @@ function folderTree(){
    }
    node.f=f
   }
-  function draw(children,depth){
+  function draw(children,depth,parent='root'){
    let html=''
-   for(const node of [...children.values()].sort((a,b)=>a.name.localeCompare(b.name))){
+   const group='tree:'+b.id+':'+parent
+   const sorted=[...children.values()].sort((a,b)=>a.name.localeCompare(b.name))
+   const nodes=new Map(sorted.map(node=>[node.f?'view:box:'+b.id+':'+node.f.id:'branch:'+node.key,node]))
+   for(const key of ordered(group,[...nodes.keys()])){
+    const node=nodes.get(key)
     const i=treeNodes.push(node)-1,open=(options.openFolders||[]).includes(node.key),has=node.children.size>0
     const id=node.f?'box:'+b.id+':'+node.f.id:''
-    html+=`<div class="treeLine" data-node="${i}" style="--indent:${Math.min(depth,6)*12}px">${has?btn(open?'ChevronDown':'ChevronRight',open?'Collapse':'Expand','fold:'+i):'<span class="space"></span>'}<button class="navrow ${id&&folder===id&&!mode?'on':''}" data-act="${id?'view:'+esc(id):'fold:'+i}" title="${esc(node.f?.name||node.name)}">${icon('Folder')}<span class="ell">${esc(node.name)}</span></button></div>`
-    if(has&&open)html+=draw(node.children,depth+1)
+    html+=`<div class="treeLine" ${sideAttr(key,group)} data-node="${i}" style="--indent:${Math.min(depth,6)*12}px">${has?btn(open?'ChevronDown':'ChevronRight',open?'Collapse':'Expand','fold:'+i):'<span class="space"></span>'}<button class="navrow ${id&&folder===id&&!mode?'on':''}" data-act="${id?'view:'+esc(id):'fold:'+i}" title="${esc(node.f?.name||node.name)}">${icon('Folder')}<span class="ell">${esc(node.name)}</span></button></div>`
+    if(has&&open)html+=draw(node.children,depth+1,node.key)
    }
    return html
   }
-  out+=`<div class="section"><span class="ell">${accounts.length>1?esc(b.name):'Folders'}</span>${grow}${btn('Plus','Manage folders','folders:'+b.id,'small')}</div>`+draw(root,0)
+  out+=`<div class="section" ${sideAttr("folders","sections")}><span class="ell">${accounts.length>1?esc(b.name):'Folders'}</span>${grow}${btn('Plus','Manage folders','folders:'+b.id,'small')}</div>`+draw(root,0)
  }
  return out
 }
@@ -160,14 +164,163 @@ function groupKey(m,people){
 }
 
 
+// Sidebar identities are independent of display order, account filters and expansion.
+const sideGroups=['mail','ai','folders','views','labels']
+const sideNames={mail:'Mailboxes',ai:'AI Smart Views',folders:'Folders',views:'Views',labels:'Labels',pins:'Pinned'}
+let sideRows=new Map(),sideLists=new Map(),sideContext=null,dragRow=null
+const sidePrefs=()=>options.sidebar||{}
+function ordered(group,keys){
+ const wanted=new Set(keys),stored=sidePrefs().order?.[group]||[]
+ const result=[...stored.filter(id=>wanted.delete(id)),...wanted]
+ sideLists.set(group,result)
+ return result
+}
+function sideAttr(key,group){
+ return `data-side="${esc(key)}" data-group="${esc(group)}" draggable="true"`
+}
+function sectionHead(key,text,add=''){
+ return `<div class="section" ${sideAttr(key,'sections')}><span class="ell">${esc(text)}</span>${grow}${add}</div>`
+}
+function sidebarContent(line){
+ sideRows=new Map();sideLists=new Map()
+ const pins=new Set(sidePrefs().pins||[])
+ const register=(key,name,render,item=null)=>{
+  sideRows.set(key,{name,render,item})
+  return key
+ }
+ const group=(id,keys)=>ordered(id,keys.filter(k=>!pins.has(k))).map(k=>sideRows.get(k).render(id)).join('')
+ const rows=(id,obj)=>group(id,Object.keys(obj).filter(k=>!k.startsWith('box:')).map(k=>
+  register('view:'+k,pretty(k),g=>line(k,id==='labels'?null:obj[k],g))))
+ const mailRows=rows('mail',folders)
+ const aiRows=group('ai',smartQuestions().map((item,i)=>{
+  const key=(starters.includes(item)?'starter:':'saved:')+item.name
+  return register(key,item.name,g=>`<button class="navrow" ${sideAttr(key,g)} data-act="smartRun:${i}" title="${esc(item.name+' · '+item.q)}">${icon('Sparkles')}<span class="ell">${esc(item.name)}</span></button>`,item)
+ }))
+ for(const f of Object.keys(folderNames)){
+  const id='view:'+f
+  if(!acct||f.startsWith('box:'+acct+':'))register(id,pretty(f),g=>line(f,'Folder',g))
+ }
+ const tree=folderTree()
+ const blocks={
+  mail:sectionHead('mail','Mailboxes')+mailRows,
+  ai:sectionHead('ai','AI Smart Views',btn('Plus','New AI Smart View','askNew','small'))+aiRows,
+  folders:tree,
+  views:sectionHead('views','Views',btn('Plus','Add smart view','smart view','small'))+rows('views',views),
+  labels:sectionHead('labels','Labels',btn('Plus','Add label','label','small'))+rows('labels',labels)
+ }
+ const pinned=[...pins].filter(k=>sideRows.has(k))
+ sideLists.set('pins',pinned)
+ const top=pinned.length?`<div class="section" data-side="pins" data-group="top">${icon('Pin','small')}<span>Pinned</span></div>`+pinned.map(k=>sideRows.get(k).render('pins')).join(''):''
+ return top+ordered('sections',sideGroups.filter(k=>blocks[k])).map(k=>blocks[k]).join('')
+}
+function saveSide(prefs,key,group){
+ options.sidebar=prefs
+ persist();navigation()
+ if(key){
+  const found=Array.from(nav.querySelectorAll('[data-side]')).find(el=>el.dataset.side===key&&el.dataset.group===group)
+  found?.scrollIntoView?.({block:'nearest'})
+ }
+}
+function reorderSide(group,key,target){
+ const ids=[...(sideLists.get(group)||[])],from=ids.indexOf(key),to=ids.indexOf(target)
+ if(from<0||to<0||from===to)return
+ ids.splice(from,1);ids.splice(to,0,key)
+ const prefs={...sidePrefs()}
+ // Preserve entries hidden by the current account filter.
+ const prior=group==='pins'?prefs.pins:prefs.order?.[group]
+ const visible=new Set(ids),queue=[...ids]
+ const order=[...(prior||[]).map(k=>visible.has(k)?queue.shift():k),...queue].filter(Boolean)
+ if(group==='pins')prefs.pins=order
+ else prefs.order={...prefs.order,[group]:order}
+ saveSide(prefs,key,group)
+}
+function sideMenu(el,anchor){
+ const {side:key,group}=el.dataset,row=sideRows.get(key)
+ const ids=sideLists.get(group)||[],i=ids.indexOf(key)
+ const items=[]
+ sideContext={key,group}
+ const option=(title,act,ic)=>items.push([title,'sidebar:'+act,ic])
+ const pinned=sidePrefs().pins?.includes(key)
+ if(row)option(pinned?'Unpin from top':'Pin to top',pinned?'unpin':'pin','Pin')
+ if(i>0)option('Move up','up','ChevronUp')
+ if(i>=0&&i<ids.length-1)option('Move down','down','ChevronDown')
+ if(row?.item)option('Delete AI Smart View','delete','Trash2')
+ if(key.startsWith('view:box:'))option('Manage folder','manage','Folder')
+ if(sidePrefs().hidden?.length)option('Restore built-in AI views','restore','RotateCcw')
+ option('Reset sidebar order','reset','Rows3')
+ menu.contextId=null;menu.anchor=el
+ pop(anchor,items,row?.name||sideNames[key])
+}
+function forgetSide(key,prefs){
+ return {...prefs,pins:(prefs.pins||[]).filter(k=>k!==key),
+  order:Object.fromEntries(Object.entries(prefs.order||{}).map(([g,keys])=>[g,keys.filter(k=>k!==key)]))}
+}
+function removeQuestion(item){
+ if(!item||!confirm('Delete “'+item.name+'” from AI Smart Views? Your email stays untouched.'))return
+ const builtIn=starters.includes(item)
+ const key=(builtIn?'starter:':'saved:')+item.name
+ const prefs=forgetSide(key,sidePrefs())
+ if(builtIn)prefs.hidden=[...(prefs.hidden||[]),item.name]
+ else options.smartQuestions=savedQuestions().filter(x=>x!==item)
+ saveSide(prefs)
+ if($('#askText'))smartActions()
+ toast('View removed')
+}
+function sideAction(cmd){
+ if(!sideContext)return
+ const {key,group}=sideContext,prefs={...sidePrefs()},ids=sideLists.get(group)||[]
+ sideContext=null
+ if(cmd==='up'||cmd==='down')return reorderSide(group,key,ids[ids.indexOf(key)+(cmd==='up'?-1:1)])
+ if(cmd==='delete')return removeQuestion(sideRows.get(key)?.item)
+ if(cmd==='manage'){
+  const [,,id,...path]=key.split(':')
+  return folderDialog(+id,path.join(':'))
+ }
+ if(cmd==='reset'){
+  if(!confirm('Restore the original section order and remove all pins? Saved views and email will stay.'))return
+  delete prefs.pins;delete prefs.order
+ }else if(cmd==='restore')prefs.hidden=[]
+ else if(cmd==='pin')prefs.pins=[key,...(prefs.pins||[]).filter(k=>k!==key)]
+ else if(cmd==='unpin')prefs.pins=(prefs.pins||[]).filter(k=>k!==key)
+ saveSide(prefs,key,cmd==='pin'?'pins':group)
+ if(cmd==='pin'||cmd==='reset')nav.scrollTop=0
+}
+function clearSideDrag(){
+ dragRow=null
+ nav.querySelectorAll('.dropBefore,.dropAfter').forEach(el=>el.classList.remove('dropBefore','dropAfter'))
+}
+document.addEventListener('dragstart',e=>{
+ const item=e.target.closest('nav [data-side][draggable]')
+ if(!item)return
+ dragRow={...item.dataset}
+ e.dataTransfer.effectAllowed='move'
+ e.dataTransfer.setData('text/plain','Folio sidebar')
+})
+document.addEventListener('dragover',e=>{
+ if(!dragRow)return
+ const item=e.target.closest('nav [data-side]')
+ nav.querySelectorAll('.dropBefore,.dropAfter').forEach(el=>el.classList.remove('dropBefore','dropAfter'))
+ if(!item||item.dataset.group!==dragRow.group||item.dataset.side===dragRow.side)return
+ e.preventDefault()
+ const ids=sideLists.get(dragRow.group)
+ item.classList.add(ids.indexOf(item.dataset.side)<ids.indexOf(dragRow.side)?'dropBefore':'dropAfter')
+})
+document.addEventListener('drop',e=>{
+ if(!dragRow)return
+ e.preventDefault()
+ const item=e.target.closest('nav [data-side]'),{side,group}=dragRow
+ clearSideDrag()
+ if(item?.dataset.group===group)reorderSide(group,side,item.dataset.side)
+})
+document.addEventListener('dragend',clearSideDrag)
+
 function navigation(){
  $('#modes').innerHTML=['Mail','CalendarDays','Users'].map((ic,i)=>btn(ic,modes[i],'mode:'+i,i===mode?'on':'')).join('')
- const line=(k,ic)=>{
+ const line=(k,ic,group)=>{
  let n=['Inbox','Drafts','Needs attention','Waiting for reply','Snoozed'].includes(k)?mail.filter(m=>match(m,k)&&(k!=='Inbox'||m.unread)).length:0
- return `<button class="navrow ${mode===0&&!query.value&&folder===k?'on':''}" data-act="view:${esc(k)}" title="${esc(pretty(k))}">${ic?icon(ic):`<i class="dot" style="--color:${labels[k]}"></i>`}<span class="ell">${esc(pretty(k))}</span>${grow}<span class="count">${n||''}</span></button>`}
- const heading=(t,a)=>`<div class="section"><span>${t}</span>${grow}${btn('Plus','Add '+a,a,'small')}</div>`
+ return `<button ${sideAttr("view:"+k,group)} class="navrow ${mode===0&&!query.value&&folder===k?'on':''}" data-act="view:${esc(k)}" title="${esc(pretty(k))}">${ic?icon(ic):`<i class="dot" style="--color:${labels[k]}"></i>`}<span class="ell">${esc(pretty(k))}</span>${grow}<span class="count">${n||''}</span></button>`}
  const pos=nav.scrollTop
- nav.innerHTML=`<div class="navhead"><button data-act="accounts">${icon('Layers')}<span class="ell">${esc(accounts[acct])}</span>${icon('ChevronDown')}</button>${btn('SquarePen','New message (C)','compose','compose')}</div>`+Object.keys(folders).filter(k=>!k.startsWith('box:')).map(k=>line(k,folders[k])).join('')+smartNav()+folderTree()+heading('Views','smart view')+Object.keys(views).map(k=>line(k,views[k])).join('')+heading('Labels','label')+Object.keys(labels).map(k=>line(k)).join('')+`<div class="foot"><button class="grow syncFoot" data-act="syncInfo" title="Sync details"><i class="dot ${syncing?'active':syncState.phase==='partial'?'warn':''}"></i><span class="ell">${esc(statusText)}</span></button>${btn("RefreshCw","Sync all unlocked accounts","sync",syncing?"spin":"")}${btn('Rows3','Display density','density')}</div>`
+ nav.innerHTML=`<div class="navhead"><button data-act="accounts">${icon('Layers')}<span class="ell">${esc(accounts[acct])}</span>${icon('ChevronDown')}</button>${btn('SquarePen','New message (C)','compose','compose')}</div>`+sidebarContent(line)+`<div class="foot"><button class="grow syncFoot" data-act="syncInfo" title="Sync details"><i class="dot ${syncing?'active':syncState.phase==='partial'?'warn':''}"></i><span class="ell">${esc(statusText)}</span></button>${btn("RefreshCw","Sync all unlocked accounts","sync",syncing?"spin":"")}${btn('Rows3','Display density','density')}</div>`
  nav.scrollTop=pos
 }
 const pre=m=>m.body.slice(0,500).replace(/^Hi [^,]*,\s*/,'').replace(/\s+/g,' ')
@@ -202,9 +355,51 @@ function movable(rows){
 function moveOption(rows){
  return movable(rows).length?[['Move to folder…','chooseMove','Folder']]:[]
 }
+function followView(){
+ return !mode&&!query.value.trim()&&(folder==='Needs attention'||folder==='Waiting for reply')
+}
+function dismissOption(){
+ return followView()?[['Dismiss','dismiss','Check']]:[]
+}
+function saveDismissal(ids,dismissed){
+ pending=pending.then(()=>api('patchMany',{ids,values:{dismissed}})).catch(e=>{
+  failure(e)
+  setTimeout(()=>reload(true).catch(failure),0)
+ })
+}
+function dismiss(rows){
+ if(!followView()||!rows.length||rows.some(m=>!m||!match(m,folder)))return
+ const ids=new Set(rows.map(m=>m.id))
+ const idx=visible.indexOf(current())
+ if(ids.has(sel)){
+  const next=visible.slice(idx+1).find(m=>!ids.has(m.id))||visible.slice(0,idx).findLast(m=>!ids.has(m.id))
+  sel=next?.id??-1;expanded.clear();brief=false
+ }
+ // Cover cached local and IMAP copies, never the next message in the thread.
+ const mids=new Set(rows.filter(m=>m.mid).map(m=>m.acct+'|'+m.mid.toLowerCase()))
+ for(const m of mail){
+  if(m.mid&&mids.has(m.acct+'|'+m.mid.toLowerCase())&&m.folder!=='Drafts')ids.add(m.id)
+  if(ids.has(m.id))m.dismissed=true
+ }
+ saveDismissal([...ids],true)
+ clearRange();render()
+ if(!current())root.classList.remove('reading')
+ toast((rows.length===1?'Dismissed':rows.length+' dismissed')+' from '+folder)
+ const undo=document.createElement('button')
+ undo.textContent='Undo'
+ undo.onclick=()=>{
+  clearTimeout(toastTimer);$('#toast').style.display='none';undo.remove()
+  for(const m of mail)if(ids.has(m.id))m.dismissed=false
+  saveDismissal([...ids],false)
+  render()
+ }
+ $('#toast').append(undo)
+ clearTimeout(toastTimer)
+ toastTimer=setTimeout(()=>{$('#toast').style.display='none';undo.remove()},8000)
+}
 function bulkOptions(){
  const rows=visible.filter(m=>picked.has(m.id))
- const options=[['Mark read','bulk:read','MailOpen'],['Mark unread','bulk:unread','Mail'],
+ const options=[...dismissOption(),['Mark read','bulk:read','MailOpen'],['Mark unread','bulk:unread','Mail'],
   rows.every(m=>m.flag)?['Remove flags','bulk:unflag','Flag']:['Flag','bulk:flag','Flag'],
   ['Label','bulk:label','Tag'],...moveOption(rows)]
  if(!rows.every(m=>m.folder==='Archive'))options.push(['Archive','bulk:Archive','Archive'])
@@ -243,6 +438,7 @@ function applyBulk(op,el,label){
  if(!current())root.classList.remove('reading')
 }
 function list(reset){
+ const canDismiss=followView()
  const q=query.value.trim(),old=reset?0:side.querySelector('.scroll')?.scrollTop||0
  visible=mail.filter(m=>match(m,folder,q)&&(filter==='All mail'||(filter==='Unread'?m.unread:filter==='Flagged'?m.flag:m.files.length)))
  const people=folder==='People'&&!q
@@ -291,7 +487,7 @@ function list(reset){
   const active=(!many||!row.open)&&(picked.size?picked.has(m.id):sel===m.id)
   return `<div tabindex="0" role="button" aria-pressed="${active}" class="entry ${child?'childMail':''} ${(many?row.items.some(x=>x.unread):m.unread)?'unread':''} ${active?'chosen':''}" data-act="${many?'bundle':'read'}:${m.id}" ${many?'aria-expanded="'+row.open+'"':''}>
  ${many?icon(row.open?'ChevronDown':'ChevronRight'):preferences.faces&&!child?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${many?'<span class="threadnum">'+row.items.length+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}<time>${child?m.day+' · ':''}${m.time}</time></div>
- <div class="ell subject">${esc(second)}</div>${child?'':'<div class="ell snippet">'+esc(m.partial?"Header only · "+bytes(m.partial):pre(m))+'</div>'}</div></div>`
+ <div class="ell subject">${esc(second)}</div>${child?'':'<div class="ell snippet">'+esc(m.partial?"Header only · "+bytes(m.partial):pre(m))+'</div>'}</div>${canDismiss?btn('Check','Dismiss from '+folder+' (D)','dismiss:'+m.id,'dismissRow'):''}</div>`
  }
  rows.slice(from,from+150).forEach(row=>{
   const date=row.head.day
@@ -324,7 +520,7 @@ function reader(){
  return `<article class="message"><div class="info">${avatar(p)}<div class="grow"><div class="ell"><b>${p===-1?'Me':esc(name)}</b> <span class="meta">&lt;${esc(p===-1?addresses[m.acct]:address)}&gt;</span></div><button class="small" data-act="details:${source.id}">to ${p===-1?esc(m.to||team[m.p][0]):'me'} ${icon('ChevronDown')}</button></div><time>${date}</time>${latest?btn('Ellipsis','Message options','more'):btn('ChevronUp','Collapse','history:'+i)}</div>
  ${files(source)}${displayMessage(source,latest?body:source.body)}</article>`
  }
- main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b></div>'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
+ main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}${followView()?grow+'<button class="dismissMail" data-act="dismiss" title="Dismiss from '+folder+' (D)">'+icon("Check")+'Dismiss</button>':''}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b></div>'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
  <div class="replybar"><div class="quick">${btn(draft?'SquarePen':'Reply',draft?'Edit draft':'Reply',draft?'edit':'reply')}<button class="grow ell" data-act="${draft?'edit':'reply'}">${draft?'Continue draft…':'Reply to '+(m.to?esc(m.to.split('@')[0]):esc(team[m.p][0].split(' ')[0]))+'…'}</button>${btn('Paperclip','Attach a file','attach')}${btn('Sparkles','Draft reply with local Ollama','suggest','accent')}${div}${btn('Forward','Forward','forward')}</div></div>`
  main.querySelector('[data-act=prev]').disabled=idx<=0
  main.querySelector('[data-act=next]').disabled=idx>=visible.length-1
@@ -336,7 +532,7 @@ function render(reset=false){
 }
 function change(k,keep=false){
  mode=0;folder=k;brief=false;expanded.clear();filter='All mail';reverse=false
- if(!keep)query.value=''
+ if(!keep){clearTimeout(liveTimer);query.value=''}
  document.body.classList.remove('focus');root.classList.remove('reading')
  render(true)
 }
@@ -361,13 +557,14 @@ function modal(title,html,wide=false){
  shade.querySelector('input,textarea,[contenteditable]')?.focus()
 }
 function close(){shade.style.display='none';shade.innerHTML='';activeDraft=null;src?.focus?.();if(deferredReload){deferredReload=false;reload().catch(failure)}}
-async function reviewChanges(ticket){
- if(ticket&&!confirm('Cancel this pending change and show the last known server state? If the server already applied it, the next sync will reflect that.'))return
+async function reviewChanges(ticket,keep=false){
+ if(keep&&!confirm('Keep the folder change only in Folio? This stops the pending move. It cannot undo any change already made on the server.'))return
+ if(ticket&&!keep&&!confirm('Cancel this pending change and show the last known server state? If the server already applied it, the next sync will reflect that.'))return
  await pending
- const rows=await api(ticket?'cancelChange':'changes',{ticket})
+ const rows=await api(keep?'keepLocal':ticket?'cancelChange':'changes',{ticket})
  if(ticket)await reload()
- const label=r=>r.field==='folder'?pretty(r.value):r.field==='unread'?(r.value?'Mark unread':'Mark read'):r.field==='flag'?(r.value?'Flag':'Unflag'):'Sent · '+r.value
- modal('Pending sync',`<p class="tip">Queued message changes and Sent copies. Up to 100 of each are shown. Draft copies are tracked separately in Sync activity.</p>${rows.map(r=>`<div class="section">${esc(box(r.acct)?.name||'')} · ${esc(label(r))}</div><div class="flex"><span class="ell grow">${esc(r.title||'(No subject)')}</span>${r.ticket?button('Cancel change','cancelChange:'+r.ticket):''}</div>`).join('')||'<p>No pending actions or Sent copies.</p>'}<hr>${button('Refresh','changes')}`)
+ const label=r=>r.field==='folder'?(r.source?r.source+' → ':'')+pretty(r.value):r.field==='unread'?(r.value?'Mark unread':'Mark read'):r.field==='flag'?(r.value?'Flag':'Unflag'):'Sent · '+r.value
+ modal('Pending sync',`<p class="tip">Queued message changes and Sent copies. Up to 100 of each are shown. Draft copies are tracked separately in Sync activity.</p>${rows.map(r=>`<div class="section">${esc(box(r.acct)?.name||'')} · ${esc(label(r))}</div><div class="flex"><span class="ell grow">${esc(r.title||'(No subject)')}</span>${r.ticket&&r.field==='folder'?button('Keep local','keepLocal:'+r.ticket):''}${r.ticket?button('Cancel change','cancelChange:'+r.ticket):''}</div>${r.attemptedTarget?'<p class="error">Check webmail for a possible copy in '+esc(r.attemptedTarget)+'. Further moves are paused for this message.</p>':''}`).join('')||'<p>No pending actions or Sent copies.</p>'}<hr>${button('Refresh','changes')}`)
 }
 async function outbox(){
  const rows=await api('history')
@@ -380,7 +577,7 @@ async function backups(manual=false){
 }
 function settings(){
  const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}">${v}</button>`).join('')
- modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.12 · Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.13.0-alpha.1 · Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
 }
 
 function extra(){
@@ -414,6 +611,7 @@ function action(a,el){
   if(rows.length>1)applyBulk(v,el);else move(v)
   break
  }
+ case 'dismiss':dismiss(v?[byID(v)]:picked.size>1?visible.filter(t=>picked.has(t.id)):[m]);break
  case 'bulk':applyBulk(v,el);break
  case 'bulkLabel':applyBulk('tag',el,v);break
  case 'bulkMenu':if(picked.size>1)pop(el,bulkOptions(),picked.size+' selected');break
@@ -446,7 +644,7 @@ function action(a,el){
 
  case 'tag':pop(el,[...Object.keys(labels).map(l=>[l,'setlabel:'+l,'Tag',m.label===l]),['No label','setlabel:','X',!m.label]],'Label');break
 
- case 'more':pop(el,[[plainOnly?'Formatted message':'Plain text','plain','TextAlignStart'],[m.pin?'Unpin':'Pin','pin','Pin'],[m.muted?'Unmute':'Mute','muted','BellOff'],[m.unread?'Mark as read':'Mark unread','unread','Mail'],[m.needs?'Clear attention':'Needs attention','needs','Sparkles'],['Move to inbox','restore','Inbox'],...moveOption([m]),['Label','tag','Tag'],[m.folder==='Trash'?'Restore':'Move to trash','trash','Trash2']]);break
+ case 'more':pop(el,[[plainOnly?'Formatted message':'Plain text','plain','TextAlignStart'],[m.pin?'Unpin':'Pin','pin','Pin'],[m.muted?'Unmute':'Mute','muted','BellOff'],[m.unread?'Mark as read':'Mark unread','unread','Mail'],...(followView()?dismissOption():m.dismissed?[['Undo dismissal','undismiss','Check']]:[[m.needs?'Clear attention':'Needs attention','needs','Sparkles']]),['Move to inbox','restore','Inbox'],...moveOption([m]),['Label','tag','Tag'],[m.folder==='Trash'?'Restore':'Move to trash','trash','Trash2']]);break
 
  case 'focus':document.body.classList.toggle('focus');reader();break
  case 'history':expanded.has(+v)?expanded.delete(+v):expanded.add(+v);reader();break
@@ -465,6 +663,12 @@ function action(a,el){
 // Leave browser clipboard and accessibility actions intact on inputs, links and selections.
 document.addEventListener('contextmenu',e=>{
  if(shade.innerHTML||e.target.closest('input,textarea,select,[contenteditable],a'))return
+ const sideEl=e.target.closest('nav [data-side]')
+ if(sideEl){
+  e.preventDefault()
+  sideMenu(sideEl,e.clientX||e.clientY?{getBoundingClientRect:()=>({left:e.clientX,bottom:e.clientY-4})}:sideEl)
+  return
+ }
  const node=e.target.closest('[data-node]')
  if(node){
   e.preventDefault()
@@ -490,7 +694,7 @@ document.addEventListener('contextmenu',e=>{
  menu.anchor=point
  menu.contextId=m.id
  const reply=m.key?[['Edit draft','edit','SquarePen']]:m.partial?[['Download message','body:'+m.id,'Download']]:[['Reply','reply','Reply'],['Reply all','replyall','ReplyAll'],['Forward','forward','Forward']]
- pop(point,[...reply,...moveOption([m]),[m.unread?'Mark read':'Mark unread','unread','MailOpen'],
+ pop(point,[...dismissOption(),...reply,...moveOption([m]),[m.unread?'Mark read':'Mark unread','unread','MailOpen'],
   [m.flag?'Remove flag':'Flag','flag','Flag'],[m.pin?'Unpin':'Pin','pin','Pin'],
   [m.wake?'Unsnooze':'Snooze','snooze','Clock3'],['Label','tag','Tag'],
   [m.folder==='Archive'?'Move to inbox':'Archive','archive','Archive'],
@@ -512,7 +716,16 @@ document.addEventListener('click',e=>{
   const origin=menu.contains(el)?menu.anchor:el;menu.style.display='none';menu.anchor=origin;action(el.dataset.act,origin||el)}
  else if(e.target===shade&&!activeDraft)close()
 })
-query.oninput=()=>change(folder,true)
+// Avoid launching a full-text scan for every word of an Ask Mail question.
+let liveTimer
+const isQuestion=q=>/^(?:search for|find|look for|look up|show me|who|what|can you|could you|cerca|trova|trovami|mostrami|chi|qual[e]?)\s/i.test(q)
+query.oninput=()=>{
+ clearTimeout(liveTimer)
+ const q=query.value.trim()
+ if(isQuestion(q)){clearTimeout(searchTimer);searchQueue.clear();searchResults.clear();return}
+ if(!q)change(folder,true)
+ else liveTimer=setTimeout(()=>change(folder,true),150)
+}
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){
  if(menu.style.display==='block')menu.style.display='none'
@@ -525,13 +738,16 @@ document.addEventListener('keydown',e=>{
  }
  if(shade.innerHTML||menu.style.display==='block')return
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(e.shiftKey)askDialog();else{query.focus();query.select()}return}
- if(e.target===query&&!e.isComposing&&!/\b(from|to|is|has|filename|before|after|subject):/i.test(query.value)&&e.key==='Enter'&&query.value.trim()){e.preventDefault();askDialog(query.value.trim());askRun(false).catch(failure);return}
+ if(e.target===query&&!e.isComposing&&!/\b(from|to|is|has|filename|before|after|subject):/i.test(query.value)&&e.key==='Enter'&&query.value.trim()){e.preventDefault();clearTimeout(liveTimer);askDialog(query.value.trim());askRun(false).catch(failure);return}
  if(e.target===query||e.ctrlKey||e.metaKey||e.altKey)return
  if(!mode&&e.shiftKey&&['ArrowDown','ArrowUp'].includes(e.key)){
   e.preventDefault()
   const dest=visible[visible.indexOf(current())+(e.key==='ArrowDown'?1:-1)]
   if(dest)selectTo(dest.id,true)
   return
+ }
+ if(e.key==='d'&&followView()&&current()&&!e.target.closest?.('input,textarea,select,[contenteditable]')){
+  e.preventDefault();if(!e.repeat)action('dismiss');return
  }
  if(e.repeat&&e.key==='e')return
  if(!mode&&picked.size>1){
@@ -570,6 +786,88 @@ function welcome(){
  if(boxes.length>1||mail.length)return `<div class="empty">${icon('Inbox')}No matching messages<p></p><div class="flex" style="justify-content:center">${button('Sync','sync')}${button('Accounts','manage')}</div></div>`
  return `<div class="welcome">${icon('Mail','logo')}<h1>Welcome to Folio</h1><p>Connect an inbox or open an email from your computer. Read, flag and organise messages locally or sync changes with your mail server.</p><div class="flex">${button('Connect account','setup',true)}${button('Import .eml','import')}</div><span class="meta">Two-way sync is optional.</span></div>`
 }
+// Use account-scoped headers even when references arrive out of order or a
+// later message links two previously separate parts of the conversation.
+function followUps(){
+ const rows=mail.filter(m=>!m.key&&m.folder!=='Drafts'&&m.folder!=='Trash')
+ const links=new Map(),referenced=new Set(),answered=new Set(),dismissed=new Set()
+ const key=(m,id)=>m.acct+'|'+id.trim().toLowerCase()
+ function root(id){
+  while(links.has(id)){
+   const parent=links.get(id)
+   if(links.has(parent))links.set(id,links.get(parent))
+   id=parent
+  }
+  return id
+ }
+ function join(a,b){
+  const first=root(a),second=root(b)
+  if(first!==second)links.set(second,first)
+ }
+ for(const m of rows){
+  m.thread=m.mid?key(m,m.mid):m.acct+'|local:'+m.id
+  if(m.dismissed)dismissed.add(m.thread)
+  for(const ref of m.refs||[]){
+   if(!ref)continue
+   const prior=key(m,ref)
+   if(m.thread===prior)continue
+   join(prior,m.thread)
+   referenced.add(prior)
+   if(m.out)answered.add(prior)
+  }
+ }
+
+ // Build context from actual references only. The subject fallback below
+ // affects the two follow-up views, never the reader or AI context.
+ const histories=new Map(),seen=new Set(),recent=new Map()
+ for(let i=rows.length-1;i>=0;i--){
+  const m=rows[i],id=m.thread,chain=root(id)
+  if(dismissed.has(id))m.dismissed=true
+  if(m.out)m.waiting=m.waiting!==false&&!referenced.has(id)
+  else if(answered.has(id))m.needs=false
+  const history=histories.get(chain)||[]
+  m.parents=history.filter(x=>x.thread!==id)
+  if(!seen.has(id)){
+   seen.add(id)
+   history.push(m)
+   if(history.length>30)history.shift()
+   histories.set(chain,history)
+  }
+ }
+ for(let i=rows.length-1;i>=0;i--){
+  const m=rows[i]
+  const title=m.title.trim().toLowerCase().replace(/\s+/g,' ')
+  const topic=title.replace(/^(?:(?:re|r|rif|ris|risp|aw|sv|antw|odp)(?:\[\d+\])?\s*:\s*)+/i,'')
+  if(!topic||topic==='(no subject)'||/^(?:fw|fwd|i|tr|inoltro)\s*:/.test(topic))continue
+  const contacts=m.out?[m.recipients,m.cc].join(' ').toLowerCase().match(/[^\s<>,;"()@]+@[^\s<>,;"()@]+/g)||[]:[m.address.trim().toLowerCase()]
+  let candidate
+  for(const address of contacts){
+   if(!address||address===addresses[m.acct]?.toLowerCase())continue
+   const k=JSON.stringify([m.acct,topic,address])
+   const prior=recent.get(k)
+   if(prior&&prior.out!==m.out&&title!==topic&&(!m.refs?.length||!prior.mid)
+      &&m.stamp-prior.stamp<=60*86400&&(!candidate||prior.stamp>candidate.stamp))candidate=prior
+   recent.set(k,m)
+  }
+  if(candidate){
+   join(candidate.thread,m.thread)
+   if(m.out)candidate.needs=false
+  }
+ }
+
+ // Newest first. A dismissed latest message still supersedes older ones.
+ // A direct parent cannot win over its reply just because its clock was fast.
+ const latest=new Set(),sent=new Map()
+ for(const m of rows){
+  const id=m.thread
+  m.thread=root(id)
+  if(m.out){
+   if(latest.has(m.thread))m.waiting=false
+   if(!sent.has(m.thread))sent.set(m.thread,id)
+  }else if(sent.has(m.thread)&&!m.refs?.some(ref=>ref&&key(m,ref)===sent.get(m.thread)))m.needs=false
+  if(!referenced.has(id))latest.add(m.thread)
+ }
+}
 function hydrate(state){
  searchResults=new Map()
  windows=state.windows;boxes=state.accounts;options=state.settings||{}
@@ -581,7 +879,7 @@ function hydrate(state){
  apply()
  for(const k in folders)if(k.startsWith('box:'))delete folders[k]
  folderNames={};team.length=0;mail.length=0;team[-1]=['Me','',3,'']
- const people=new Map(),chains=new Map(),threads=new Map()
+ const people=new Map()
  const now=new Date(),prev=new Date(now);prev.setDate(now.getDate()-1)
  const days=[false,true].map(year=>new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',...(year?{year:'numeric'}:{})}))
  const times=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'})
@@ -607,24 +905,11 @@ function hydrate(state){
   if(m.out)m.to=m.recipients
   m.wake=m.wakeAt?new Date(m.wakeAt).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''
   m.parents=[]
-  if(m.needs==null)m.needs=!m.out&&!m.news&&!!(m.flag||m.hint||/\?|please (confirm|review)|urgent|entro |conferma|scadenza/i.test(m.body.slice(0,1600)))
+  if(m.needs==null)m.needs=!m.answered&&!m.out&&!m.news&&!!(m.flag||m.hint||/\?|please (confirm|review)|urgent|entro |conferma|scadenza/i.test(m.body.slice(0,1600)))
 
   mail.push(m)
  }
- for(const m of [...mail].reverse()){
-  if(m.key||m.folder==='Trash')continue
-  const ids=[...(m.refs||[]),m.mid].filter(Boolean).map(r=>m.acct+'|'+r)
-  if(!ids.length)continue
-  m.thread=ids.map(id=>chains.get(id)).find(Boolean)||ids[0]
-  ids.forEach(id=>chains.set(id,m.thread))
-  if(!threads.has(m.thread))threads.set(m.thread,[])
-  const earlier=threads.get(m.thread)
-  m.parents=earlier.slice(-30).filter(x=>!m.mid||x.mid!==m.mid)
-
-  if(!m.out)for(const r of earlier){if(r.out)r.waiting=false}
-  else {m.waiting??=true;for(const r of earlier)if(!r.out)r.needs=false}
-  if(!earlier.some(x=>x.mid&&x.mid===m.mid))earlier.push(m)
- }
+ followUps()
 }
 function persist(){
  options={...options,appearance:preferences,labels,custom}
@@ -671,13 +956,13 @@ function duration(sec){
  return Math.floor(sec/3600)+'h '+Math.floor(sec%3600/60)+'m'
 }
 function report(s){
- const scanning=s.running&&['connecting','scanning'].includes(s.phase)
+ const scanning=s.running&&['connecting','scanning','reconnecting'].includes(s.phase)
  const waiting=s.running&&s.quiet>=12
  const remain=Math.max(0,s.total-s.done)
  const checks=!s.total
  const n=checks?s.checked:s.done,cap=checks?s.checks:s.total
  const pct=scanning||!cap?null:Math.min(100,Math.floor(100*n/cap))
- const label=({idle:'No sync yet',connecting:'Connecting',scanning:'Counting messages',checking:'Checking mail',reconnecting:'Connecting',downloading:'Downloading',finishing:'Finishing',complete:'Sync complete',partial:'Check sync'})[s.phase]
+ const label=({idle:'No sync yet',connecting:'Connecting',scanning:'Counting messages',checking:'Checking mail',reconnecting:'Reconnecting',downloading:'Downloading',finishing:'Finishing',complete:'Sync complete',partial:'Check sync'})[s.phase]
  const eta=!s.running?duration(s.elapsed||0):waiting?'Waiting for server':scanning?'Scanning…':!remain?'Final checks':s.eta==null?'Estimating…':'~'+duration(s.eta)+' left'
  const head=!s.running||scanning?label:checks?'Checked '+n+' / '+cap:n+' / '+cap+' · '+pct+'%'
  const track=`<span class="meterTrack" role="progressbar" aria-label="Sync progress" ${pct==null?'':'aria-valuenow="'+pct+'"'}><span class="meterFill ${s.running&&pct==null?'scan':''}" style="width:${pct==null?s.running?32:100:pct}%"></span></span>`
@@ -829,7 +1114,9 @@ function setup(id){
  <div class="section">Mail synchronization</div>
  ${checkField('Two-way IMAP sync','twoWay',b.twoWay)}
  <p class="tip">New read, flag, Inbox, Archive and Trash actions affect other devices. Sent copies are checked on the server. Existing local moves are never replayed. Server read and flag status takes precedence when enabled.</p>
- <div id="draftSyncOptions">${checkField('Keep copies of new and edited drafts on the server','syncDrafts',b.syncDrafts)}
+ <div id="draftSyncOptions">${checkField('Use verified moves when MOVE is unavailable (UIDPLUS)','verifiedMoves',b.verifiedMoves)}
+ <p class="tip">Includes pending moves. Folio checks the server copy before removing the original. If interrupted, a copy can remain in both folders. Check Pending sync first.</p>
+ ${checkField('Keep copies of new and edited drafts on the server','syncDrafts',b.syncDrafts)}
  <p class="tip">Uploads unfinished text, Bcc and attachments to Drafts. Folio replaces only its own previous copies. Drafts created elsewhere are read-only here.</p></div>
  ${checkField('Sync all folders, including future folders','allFolders',b.allFolders)}
  ${fields?'<div class="section">Additional server folders</div><div class="folders">'+fields+'</div>':'<p class="tip">Inbox is always included. Choose individual folders after connecting.</p>'}
@@ -856,6 +1143,8 @@ async function connect(id,el){
  const fields=['name','address','user','password','host','port','smtp','smtpPort','limit','signature']
  const p=Object.fromEntries(fields.map(k=>[k,$('#'+k).value]))
  p.twoWay=$('#twoWay').checked;p.syncDrafts=p.twoWay&&$('#syncDrafts').checked
+ p.verifiedMoves=p.twoWay&&$('#verifiedMoves').checked
+ if(p.verifiedMoves&&!box(id)?.verifiedMoves&&!confirm('Allow verified moves for '+p.address+'? This includes pending moves to Trash. Folio will copy each message and remove its original after verification. Review Pending sync first.'))return
  if(p.twoWay&&!box(id)?.twoWay&&!confirm('Enable two-way sync for '+p.address+'? New changes including moves to Trash will affect your server and phone. Previous local read and flag overrides will be cleared.'))return
  if(!p.twoWay&&box(id)?.twoWay&&!confirm('Stop writing to the server? Unsent changes and pending copy uploads will be cancelled. Copies already uploaded will stay on the server.'))return
  p.id=id;p.remember=!!$('#remember')?.checked
@@ -1005,7 +1294,7 @@ function bodyMatches(term,id){
     const hits=await api('searchBody',{terms})
     if(searchResults!==target)return
     for(const [k,v] of Object.entries(hits))target.set(k,new Set(v))
-    if(!mode&&(query.value||Object.hasOwn(custom,folder)))render()
+    if(!mode&&!isQuestion(query.value.trim())&&(query.value||Object.hasOwn(custom,folder)))render()
    }catch(e){failure(e)}
   },320)
  }
@@ -1145,11 +1434,7 @@ const starters=[
  {name:'Deliveries this week',q:'Deliveries this week'}
 ]
 const savedQuestions=()=>options.smartQuestions||[]
-const smartQuestions=()=>starters.concat(savedQuestions())
-function smartNav(){
- return '<div class="section"><span>AI Smart Views</span>'+grow+btn('Plus','New AI Smart View','askNew','small')+'</div>'+
- smartQuestions().map(({name,q},i)=>`<button class="navrow" data-act="smartRun:${i}" title="${esc(name+' · '+q)}">${icon('Sparkles')}<span class="ell">${esc(name)}</span></button>`).join('')
-}
+const smartQuestions=()=>starters.filter(item=>!sidePrefs().hidden?.includes(item.name)).concat(savedQuestions())
 function smartActions(){
  const q=$('#askText').value.trim(),i=savedQuestions().findIndex(x=>x.q===q)
  $('#saveSlot').innerHTML=!q?'':i>=0?button('Remove view','smartRemove:'+i):button('Save view','smartSave')
@@ -1164,7 +1449,7 @@ function smartSave(){
  $('#viewForm').onsubmit=e=>{
   e.preventDefault()
   const name=field.value.trim()
-  if(!name||smartQuestions().some(x=>x.name.toLowerCase()===name.toLowerCase()))return toast('Choose a unique view name')
+  if(!name||starters.concat(savedQuestions()).some(x=>x.name.toLowerCase()===name.toLowerCase()))return toast('Choose a unique view name')
   options.smartQuestions=[...savedQuestions(),{name,q}]
   persist();navigation();smartActions();toast('Saved to AI Smart Views')
  }
@@ -1177,7 +1462,7 @@ function askDialog(initial){
  modal('Ask mail',`<p class="meta">${esc(accounts[acct])} · Downloaded mail · Italian and English</p>
  <form id="askForm" class="flex"><input id="askText" aria-label="Question" maxlength="400" placeholder="Who last asked me to place an order?" required value="${esc(state.question)}"><button type="submit" class="primary">Search</button></form>
  <div class="flex examples">${button('Chi mi ha chiesto di fare un ordine?','askOrders')}${button('Who asked for samples?','askSamples')}</div>
- <div class="flex examples"><span class="meta">Try “Unread invoices from Marco last month” or “PDF di ieri”</span>${grow}<div id="saveSlot"></div></div>
+ <div class="flex examples"><span class="meta">Try “Mia at Example”, “Trova Mia di Example” or “PDF di ieri”</span>${grow}<div id="saveSlot"></div></div>
  <div id="askResults" aria-live="polite"></div>`,true)
  $('#askForm').onsubmit=e=>{e.preventDefault();askRun(false)}
  $('#askText').oninput=smartActions
@@ -1185,10 +1470,25 @@ function askDialog(initial){
  $('#askText').select()
  askDraw(state)
 }
+function contactResults(s,target){
+ const {contacts,hits,filters}=s.data
+ const list=s.person?hits.filter(m=>m.people.some(p=>p.address===s.person)):hits
+ const batch=list.slice(s.offset,s.offset+8)
+ const people=contacts.map(({name,address},i)=>
+  `<button data-act="contactFilter:${i}" class="${s.person===address?'on':''}" aria-pressed="${s.person===address}">${esc(name||address)}${name&&name!==address?'<small>'+esc(address)+'</small>':''}</button>`).join('')
+ target.innerHTML=`<p class="tip">From, To and CC · ${filters.map(esc).join(' · ')} · ${contacts.length} contact${contacts.length===1?'':'s'}</p>
+ <div class="askPeople">${people}</div>
+ ${!contacts.length?'<p class="tip">No matching addresses in this mailbox. Try a surname, an email address or All accounts.</p>':''}
+ <div class="flex askBar">${s.person?button('All contacts','contactFilter:all'):''}<span>${list.length} messages · Newest first</span>${grow}
+ ${list.length?s.offset+1+'–'+(s.offset+batch.length)+' / '+list.length:''}
+ ${s.offset?btn('ChevronLeft','Previous eight','askPrev'):''}${s.offset+8<list.length?btn('ChevronRight','Next eight','askNext'):''}</div>
+ ${batch.map(m=>`<button class="askHit" data-act="askOpen:${m.id}"><span class="flex"><b class="ell">${m.people.filter(p=>!s.person||p.address===s.person).map(p=>esc(p.role+' · '+p.address)).join(' · ')}</b>${grow}<time>${askDate(m)}</time></span><strong>${esc(m.title)}</strong><span>${m.headerOnly?'Header only':esc(m.excerpt)}</span><small>${esc(accounts[m.acct])} · From ${esc(m.name)}</small></button>`).join('')}`
+}
 function askDraw(s){
  if(s!==askState||!$('#askResults'))return
  const target=$('#askResults')
- if(!s.data){target.innerHTML='<p class="tip">'+esc(s.error||(s.busy?'Searching downloaded mail…':'Search across folders and subjects. '+(askModel()?'Your local model will summarize up to eight matches at a time.':'Set up a local model in Settings → Local AI for summaries.')) )+'</p>';return}
+ if(!s.data){target.innerHTML='<p class="tip">'+esc(s.error||(s.busy?'Searching locally… The first contact search builds an address index.':'Search across folders and subjects. '+(askModel()?'Your local model will summarize up to eight matches at a time.':'Set up a local model in Settings → Local AI for summaries.')) )+'</p>';return}
+ if(s.data.contact)return contactResults(s,target)
  const {scanned,partial,order,hits}=s.data
  const matches=hits.filter(m=>m.likely)
  const list=s.only?matches:hits
@@ -1216,7 +1516,7 @@ async function askRun(expand){
   s.busy=false
   if(s!==askState||!$('#askResults'))return
   askDraw(s)
-  if(askModel()&&s.data.hits.length)await askSum()
+  if(!s.data.contact&&askModel()&&s.data.hits.length)await askSum()
  }catch(e){s.error=e.message;s.busy=false;askDraw(s)}
 }
 async function askSum(){
@@ -1234,9 +1534,9 @@ function askPage(k){
  const s=askState={...old,busy:false,error:'',answer:'',offset:0}
  if(k==='askNext'||k==='askPrev')s.offset=old.offset+(k==='askNext'?8:-8)
  else s.only=k==='askLikely'
- s.found=new Set(s.data.hits.filter(m=>!s.only||m.likely).map(m=>m.id))
+ s.found=new Set(s.data.hits.filter(m=>(!s.only||m.likely)&&(!s.person||m.people.some(p=>p.address===s.person))).map(m=>m.id))
  askDraw(s)
- if(askModel())askSum()
+ if(!s.data.contact&&askModel())askSum()
 }
 async function askOpen(id){
  if(!byID(id))await reload()
@@ -1330,18 +1630,19 @@ $('#ics').onchange=async e=>{
 function handleLive(k,v,el,m){
  const run=p=>p.catch(failure)
  switch(k){
+ case 'sidebar':sideAction(v);break
  case 'smartRun':askDialog(smartQuestions()[+v].q);run(askRun(false));break
  case 'askNew':askDialog('');break
  case 'smartSave':smartSave();break
- case 'smartRemove':{
-  const item=savedQuestions()[+v]
-  if(item&&confirm('Remove “'+item.name+'” from Smart Views?')){
-   options.smartQuestions=savedQuestions().filter(x=>x!==item);persist();navigation();smartActions()
-  }
-  break
- }
+ case 'smartRemove':removeQuestion(savedQuestions()[+v]);break
  case 'askMail':askDialog();break
  case 'askOrders':case 'askSamples':$('#askText').value=el.textContent;run(askRun(false));break
+ case 'contactFilter':{
+  const addr=askState.data.contacts[+v]?.address
+  askState.person=askState.person===addr?null:addr
+  askPage('contactFilter')
+  break
+ }
  case 'askOpen':run(askOpen(+v));break
  case 'askLikely':case 'askAll':case 'askPrev':case 'askNext':askPage(k);break
  case 'askExpand':run(askRun(true));break
@@ -1361,7 +1662,7 @@ function handleLive(k,v,el,m){
  case 'previewSig':previewSignature();break
  case 'images':loadedImages.add(+v);reader();break
  case 'setup':setup(+v);break
- case 'changes':case 'cancelChange':run(reviewChanges(v));break
+ case 'changes':case 'cancelChange':case 'keepLocal':run(reviewChanges(v,k==='keepLocal'));break
  case 'outbox':run(outbox());break
  case 'backups':case 'backupNow':run(backups(k==='backupNow').catch(e=>{if($('#backupNow'))$('#backupNow').disabled=false;throw e}));break
  case 'manage':manage();break
@@ -1391,6 +1692,11 @@ function handleLive(k,v,el,m){
  case 'flag':case 'unread':case 'needs':case 'pin':case 'muted':{
   const x=v?byID(v):m
   patch(x,{[k]:!x[k]});render();break
+ }
+ case 'undismiss':{
+  const copies=mail.filter(r=>r===m||(m.mid&&m.acct===r.acct&&m.mid.toLowerCase()===r.mid?.toLowerCase()))
+  for(const r of copies)r.dismissed=false
+  saveDismissal(copies.map(r=>r.id),false);render();break
  }
  case 'setlabel':patch(m,{label:v});render();break
  case 'restore':move('Inbox');break

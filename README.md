@@ -1,10 +1,21 @@
 # Folio Mail
 
-AI-powered desktop email client for Windows. This private repository starts with the **0.12 source**. This version displays the inbox in a browser window. The planned 0.13 desktop host will give Folio its own window.
+Folio is a Windows email client with a local SQLite mailbox and optional AI assistance through Ollama. Search by name and domain, see which conversations still need a reply, and keep drafts and follow-ups in one place.
 
-[Windows user guide](docs/windows-0.12.txt) · [Architecture](docs/architecture.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
+![Folio reading a fictional message about exhibition posters, with the inbox and follow-up views on the left](docs/inbox.png)
 
-## What works in 0.12
+**0.13.0-alpha.1** builds on the 0.12.3 sync and follow-up fixes. It still opens in a browser window. The independent Windows host is planned for 0.13.
+
+[Windows guide](docs/windows-0.12.txt) · [Feature notes](docs/preview-notes.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+
+## Try it on Windows
+
+1. Check [Releases](https://github.com/torikiki/folio-mail/releases) for a Windows x64 ZIP. If there is no package yet, use the source instructions below.
+2. Extract the entire archive. Start **Start Folio Test.cmd** and check for **Folio TEST**. Import a fictional EML file. The test profile persists between sessions and can still access the network.
+3. Try **Ctrl+Shift+K** to find a contact in English or Italian. Select a follow-up and press **D** to dismiss it locally. Undo is available for eight seconds.
+4. Choose **Settings → Quit Folio** before switching versions. Back up your regular profile before using **Start Folio.cmd**. This alpha has not been validated with a live mailbox on Windows.
+
+## Mail and calendar
 
 - Connect IMAP accounts, send over SMTP, import EML files and search cached mail.
 - Opt in to two-way sync for flags, read state and folder moves. Server draft copies have a separate switch.
@@ -13,7 +24,7 @@ AI-powered desktop email client for Windows. This private repository starts with
 
 ## Run from source
 
-Use a separate Windows test account for development. Opening Folio normally uses the same local profile as an installed copy. Back up your profile and quit any running version first. Avoid using live inboxes for tests.
+This development branch supports **--test-profile**. The command below uses a separate persistent database, backups and instance lock in `%LOCALAPPDATA%\Folio-Test`. Look for **Folio TEST** in the header. Use synthetic mail only. Network access still works, so any real accounts added here could send or sync live mail. Omitting the flag opens the regular profile.
 
 From PowerShell in a fresh checkout, use Python 3.12 and Node 22 or later. The tests also need OpenSSL on PATH. The bundled Windows release originally used Python 3.14.11.
 
@@ -22,19 +33,21 @@ py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 npm ci --ignore-scripts
 .\.venv\Scripts\python.exe tests/check.py
-.\.venv\Scripts\python.exe -B app/folio.py
+.\.venv\Scripts\python.exe -B app/folio.py --test-profile
 ```
 
 For offline exploration, choose **Import .eml** and use synthetic mail. To exit, choose **Settings → Quit Folio**. The Node packages support tests only. The Windows ZIP includes its own runtime and vendor directory for **Start Folio.cmd**. Those directories are excluded from Git, so use the Python command above in a checkout.
 
-## Working on Folio
+## Get involved
 
-Keep `main` as the reviewed baseline. Start small feature branches from `develop`, run the checks and open a pull request against `develop`. Review the combined changes before merging to `main`. See [the development guide](docs/architecture.md) for the release checks.
-
-The original personalized distribution stays outside Git. Set up your own signature in **Settings → Accounts**. Choose the optional Domino preset or enter both server addresses yourself. Check the addresses before entering credentials.
+[Report a bug or suggest a feature](https://github.com/torikiki/folio-mail/issues/new/choose). Read the [contribution guide](CONTRIBUTING.md) and [architecture notes](docs/architecture.md) before proposing changes. For sensitive reports see [SECURITY.md](SECURITY.md).
 
 ## Private data
 
 The Windows profile lives in `%LOCALAPPDATA%\Folio`. The mail database and backups contain readable mail. Keep them outside the checkout. Never attach a real database, exported settings, signature, launch URL, unredacted screenshot or message to an issue. Use fictional addresses under `.test` for fixtures.
+
+## Licence
+
+The project licence is undecided. No open-source licence has been granted for Folio’s original code. Third-party components retain their own terms.
 
 Inter and Lucide credits and license text are preserved in [app/index.html](app/index.html).

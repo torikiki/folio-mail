@@ -21,6 +21,48 @@ async function test(line){
  try{
  w.eval(ui)
  await waitFor(()=>$('.welcome'))
+ // Persisted sidebar controls use the real menu and the same SQLite profile.
+ function context(key,command){
+  const row=Array.from(w.document.querySelectorAll('nav [data-side]')).find(el=>el.dataset.side===key)
+  assert(row,key)
+  const ev=new w.MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:132,clientY:130})
+  row.dispatchEvent(ev)
+  assert(ev.defaultPrevented)
+  const b=$('#menu [data-act="sidebar:'+command+'"]')
+  assert(b,command)
+  b.click()
+ }
+ context('starter:Unread invoices','pin')
+ assert.equal($('nav [data-group=pins]').dataset.side,'starter:Unread invoices')
+ context('view:Flagged','pin')
+ context('view:Flagged','down')
+ assert.equal($('nav [data-group=pins]').dataset.side,'starter:Unread invoices')
+ context('ai','up')
+ assert.equal($('nav [data-group=sections]').dataset.side,'ai')
+ context('view:Drafts','up')
+ assert.equal($('nav [data-group=mail]').dataset.side,'view:Drafts')
+ context('starter:Order requests','delete')
+ assert(!$('[data-side="starter:Order requests"]'))
+ context('ai','restore')
+ assert($('[data-side="starter:Order requests"]'))
+ click('askNew')
+ $('#askText').value='Ada at example'
+ $('#askText').dispatchEvent(new w.Event('input'))
+ click('smartSave')
+ $('#viewForm input').value='My contacts'
+ $('#viewForm').dispatchEvent(new w.Event('submit',{cancelable:true}))
+ click('close')
+ context('saved:My contacts','pin')
+ w.confirm=()=>false
+ context('saved:My contacts','delete')
+ assert($('[data-side="saved:My contacts"]'))
+ w.confirm=()=>true
+ context('saved:My contacts','delete')
+ assert(!$('[data-side="saved:My contacts"]'))
+ await w.drain()
+ const saved=await post({opName:'state'})
+ assert.deepEqual(saved.settings.smartQuestions,[])
+ assert.deepEqual(saved.settings.sidebar.pins,['starter:Unread invoices','view:Flagged'])
  const job={job:'test',phase:'downloading',running:true,total:100,done:28,added:28,account:'A',folder:'Inbox',checked:100,checks:100,scanned:1,folders:1,alerts:[],bytes:4980000,elapsed:12,eta:36,headers:0,skipped:0}
  w.showJob(job)
  assert.equal($('#syncMeter').hidden,false)
@@ -119,6 +161,37 @@ async function test(line){
  await waitFor(()=>u.window.document.querySelector('article .files + .copy'))
  await u.window.drain();await wait(100)
  }finally{u.window.close()}
+ assert.equal(sel('nav [data-group=sections]').dataset.side,'ai')
+ assert.equal(sel('nav [data-group=pins]').dataset.side,'starter:Unread invoices')
+ assert.equal(sel('nav [data-group=mail]').dataset.side,'view:Drafts')
+ assert(!sel('[data-side="saved:My contacts"]'))
+ for(const addr of ['one','two']){
+  const msg='From: Ada Vale <'+addr+'@example.nl>\r\nTo: me@demo.test\r\nSubject: Contact '+addr+'\r\n\r\nNote'
+  await post({opName:'import',data:Buffer.from(msg).toString('base64')})
+ }
+ act('askNew')
+ sel('#askText').value='Search for an Ada with an example email address'
+ sel('#askForm').dispatchEvent(new t.Event('submit',{cancelable:true}))
+ await waitFor(()=>sel('.askPeople'))
+ assert.equal(t.document.querySelectorAll('.askPeople button').length,2)
+ act('contactFilter:0')
+ assert.equal(t.document.querySelectorAll('.askHit').length,1)
+ act('contactFilter:all')
+ assert.equal(t.document.querySelectorAll('.askHit').length,2)
+ act('close')
+ // A row check must not open the message or enqueue any IMAP actions.
+ act('view:Needs attention')
+ const dismiss=sel('aside .dismissRow')
+ assert(dismiss)
+ const dismissedId=Number(dismiss.dataset.act.split(':')[1])
+ const message=async()=>(await post({opName:'state'})).messages.find(m=>m.id===dismissedId)
+ const before=await message()
+ dismiss.click();await t.drain()
+ assert.deepEqual(await message(),{...before,dismissed:true})
+ assert(!sel('[data-act="dismiss:'+dismissedId+'"]'))
+ sel('#toast button').click();await t.drain()
+ assert.deepEqual(await message(),{...before,dismissed:false})
+ assert(sel('[data-act="dismiss:'+dismissedId+'"]'))
  assert.deepEqual(errors,[])
  }finally{t.close()}
  }finally{w.close()}

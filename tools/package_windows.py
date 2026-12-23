@@ -1,0 +1,60 @@
+"""Build the preview from an explicit list of tracked files in a clean checkout."""
+from hashlib import sha256
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+NAME = "Folio-0.13.0-alpha.1-Windows-x64"
+URL = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
+DIGEST = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
+FILES = (
+    "Start Folio.cmd", "Start Folio Test.cmd", "README.md", "CHANGELOG.md",
+    "SECURITY.md", "CONTRIBUTING.md", "ROADMAP.md", "requirements.txt",
+    "docs/windows-0.12.txt", "docs/preview-notes.md", "docs/architecture.md",
+    "docs/inbox.png", "app/index.html", "app/ui.js", "app/folio.py",
+    "app/askmail.py", "app/engine.py", "app/fast.py", "app/mail_sync.py",
+    "app/people_search.py", "app/recovery.py", "app/services.py", "app/smart.py",
+    "app/transfer.py", "app/watcher.py",
+)
+
+
+def build():
+    if sys.platform != "win32" or sys.maxsize < 2**32:
+        raise SystemExit("Build on Windows x64")
+    if subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT):
+        raise SystemExit("Build only from a clean checkout")
+    out = ROOT / "dist"
+    out.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory() as work:
+        stage = Path(work) / NAME
+        for rel in FILES:
+            dest = stage / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(ROOT / rel, dest)
+        archive = Path(work) / "runtime.zip"
+        with urllib.request.urlopen(URL, timeout=90) as response:
+            archive.write_bytes(response.read())
+        if sha256(archive.read_bytes()).hexdigest() != DIGEST:
+            raise SystemExit("Unexpected Python runtime checksum")
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(stage / "runtime")
+        subprocess.run([sys.executable, "-m", "pip", "install", "--no-compile",
+                        "--only-binary=:all:", "--no-deps", "--target", "vendor",
+                        "-r", "requirements.txt"], cwd=stage, check=True)
+        subprocess.run([str(stage / "runtime/python.exe"), "-B", "app/folio.py", "--help"],
+                       cwd=stage, check=True)
+        package = Path(shutil.make_archive(str(out / NAME), "zip", work, NAME))
+        with zipfile.ZipFile(package) as z:
+            if z.testzip() is not None:
+                raise SystemExit("Corrupt ZIP")
+        package.with_suffix(".zip.sha256").write_text(
+            f"{sha256(package.read_bytes()).hexdigest()}  {package.name}\n", encoding="ascii")
+
+
+if __name__ == "__main__":
+    build()

@@ -81,6 +81,8 @@ def transfer(store,data,apply=False):
         c.execute('begin immediate')
         old={r['k']:json.loads(r['v']) for r in c.execute("select k,v from config where k in ('cal','settings')")}
         have=old.get('settings',{})
+        # Sidebar keys may include per-account folder IDs. Keep this machine's layout.
+        if 'sidebar' in have:prefs['sidebar']=have['sidebar']
         prefs['smartQuestions']=have.get('smartQuestions',[])
         for k,other in [('labels','custom'),('custom','labels')]:
             check(not set(prefs[k]).intersection(have.get(other,{})),'A view and label share the same name. Import cancelled.')

@@ -66,6 +66,15 @@ class IMAP(socketserver.StreamRequestHandler):
                     if sv.reject:reply='NO rejected'
                     elif '+' in parts[3]:flags.add(flag)
                     else:flags.discard(flag)
+                elif action=='COPY':
+                    sv.serial+=1
+                    uid=parts[2]
+                    raw,flags=messages[uid]
+                    if sv.copy_mode=='badsize':raw+=b'extra'
+                    sv.mail[parts[3]][str(sv.serial)]=(raw,flags.copy())
+                    if sv.copy_mode=='drop':return
+                    if sv.copy_mode!='missing':
+                        reply=f'OK [COPYUID {sv.validity} {uid} {sv.serial}] copied'
                 elif action=='MOVE':
                     sv.seq+=1
                     if sv.reject:reply='NO rejected'
@@ -111,6 +120,7 @@ class TwoWay(unittest.TestCase):
         sv=self.sv
         sv.mail={'INBOX':{'5':(msg,set())},'Posta inviata':{},'Cestino':{},'Archivio':{},'Bozze':{}}
         sv.seq=3;sv.changed=set();sv.validity='7';sv.serial=12;sv.log=[];sv.drop=sv.reject=False
+        sv.copy_mode='normal'
         sv.caps='MOVE UIDPLUS CONDSTORE'
         class Local(engine.imaplib.IMAP4):
             def __init__(self,*args,**kw):super().__init__('localhost',sv.server_address[1],**kw)
@@ -124,6 +134,21 @@ class TwoWay(unittest.TestCase):
         self.id=self.s.snapshot()['messages'][0]['id']
         sv.log.clear()
     def sync(self):return engine.sync(self.s,self.i)
+    def test_follow_up_is_local(self):
+        self.assertFalse(self.s.update_many([self.id],dict(dismissed=True)))
+        self.assertEqual(mail_sync.pending_count(self.s),0)
+        self.sv.mail['INBOX']['5'][1].add(b'\\Answered')
+        self.sv.seq+=1
+        self.sv.changed={'5'}
+        self.sync()
+        reopened=engine.Store(Path(self.s.path))
+        row=fast.state(reopened,{})['messages'][0]
+        self.assertTrue(row['dismissed'] and row['answered'] and row['unread'])
+        self.assertFalse(row['flag'])
+        self.assertEqual(row['folder'],'Inbox')
+        self.assertFalse(any(x.startswith(('UID MOVE','UID STORE','UID COPY','EXPUNGE')) for x in self.sv.log))
+        self.assertFalse(reopened.update_many([self.id],dict(dismissed=False)))
+        self.assertFalse(reopened.snapshot()['messages'][0]['dismissed'])
     def test_roundtrip(self):
         s=self.s;sv=self.sv
         self.sync()
@@ -161,6 +186,77 @@ class TwoWay(unittest.TestCase):
         self.s.update(self.id,dict(folder='Trash'))
         with self.assertRaises(engine.Problem):self.sync()
         self.assertFalse(any(x.startswith(('UID MOVE','UID STORE','EXPUNGE','UID COPY')) for x in self.sv.log))
+    def enable_verified(self):
+        self.sv.caps='UIDPLUS'
+        engine.register(self.s,dict(self.reg,id=self.i,verifiedMoves=True))
+        self.s.update(self.id,dict(folder='Archive',label='Keep me'))
+
+    def test_verified_opt_in(self):
+        self.sv.caps='UIDPLUS'
+        self.s.update(self.id,dict(folder='Archive'))
+        with self.assertRaisesRegex(engine.Problem,'enable verified moves'):self.sync()
+        self.assertFalse(any(x.startswith(('UID MOVE','UID COPY','UID STORE')) for x in self.sv.log))
+        engine.register(self.s,dict(self.reg,id=self.i,verifiedMoves=True))
+        self.sv.mail['INBOX']['99']=(msg,{b'\\Deleted'})
+        self.sync()
+        self.assertIn('99',self.sv.mail['INBOX'])
+        self.assertNotIn('5',self.sv.mail['INBOX'])
+        self.assertEqual(len(self.sv.mail['Archivio']),1)
+        self.assertEqual([x for x in self.sv.log if 'EXPUNGE' in x],['UID EXPUNGE 5'])
+        self.assertEqual(mail_sync.pending_count(self.s),0)
+        self.assertEqual(self.s.row(self.id)['box'],'imap:Archivio')
+
+    def test_keep_local(self):
+        self.enable_verified()
+        self.sv.caps=''
+        with self.assertRaisesRegex(engine.Problem,'No MOVE or UIDPLUS'):self.sync()
+        ticket=mail_sync.review(self.s)[0]['ticket']
+        self.assertEqual(folio.dispatch(self.s,'keepLocal',dict(ticket=ticket)),[])
+        self.sync()
+        self.assertEqual(self.s.snapshot()['messages'][0]['folder'],'Archive')
+        self.assertIn('5',self.sv.mail['INBOX'])
+        self.assertFalse(any(x.startswith(('UID MOVE','UID COPY','UID STORE')) for x in self.sv.log))
+
+    def uncertain(self,mode):
+        self.enable_verified()
+        self.sv.copy_mode=mode
+        with self.assertRaises(engine.Problem):self.sync()
+        self.s=engine.Store(self.s.path)
+        self.s.keys[self.i]='fake'
+        with self.assertRaisesRegex(engine.Problem,'previous move'):self.sync()
+        self.assertEqual(mail_sync.review(self.s)[0]['attemptedTarget'],'Archivio')
+        self.assertEqual(len([x for x in self.sv.log if x.startswith('UID COPY')]),1)
+        self.assertFalse(any(x.startswith(('UID STORE','UID EXPUNGE')) for x in self.sv.log))
+        self.assertIn('5',self.sv.mail['INBOX'])
+    def test_dropped_copy(self):self.uncertain('drop')
+    def test_wrong_size(self):self.uncertain('badsize')
+    def test_missing_mapping(self):self.uncertain('missing')
+
+    def test_scan_timeout(self):
+        self.s.update(self.id,dict(flag=True))
+        original=engine.scan_folder
+        attempts=[]
+        def slow(s,cl,a,b):
+            if b['role']=='Trash':
+                attempts.append(cl)
+                if len(attempts)==1:raise TimeoutError()
+            return original(s,cl,a,b)
+        with patch.object(engine,'scan_folder',slow):self.sync()
+        self.assertEqual(len(attempts),2)
+        self.assertIsNot(attempts[0],attempts[1])
+        self.assertEqual(len([x for x in self.sv.log if x.startswith('UID STORE')]),1)
+        self.assertEqual(self.s.progress.snapshot()['scanned'],5)
+
+    def test_scan_repeated_timeout(self):
+        self.sv.mail['Archivio']['88']=(msg,set())
+        original=engine.scan_folder
+        def slow(s,cl,a,b):
+            if b['role']=='Trash':raise TimeoutError('sensitive details')
+            return original(s,cl,a,b)
+        with patch.object(engine,'scan_folder',slow):
+            with self.assertRaisesRegex(engine.Problem,'Cestino.*timed out'):self.sync()
+        self.assertEqual(self.s.progress.snapshot()['added'],1)
+        self.assertNotIn('sensitive',str(self.s.progress.snapshot()['alerts']))
     def test_draft_replacement(self):
         p=draftdata(self.i)
         engine.draft(self.s,p)
