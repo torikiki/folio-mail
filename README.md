@@ -1,44 +1,21 @@
 # Folio Mail
 
-AI-powered desktop email client for Windows. This private repository starts with the **0.12 source**. This version displays the inbox in a browser window. The planned 0.13 desktop host will give Folio its own window.
+Folio is a Windows email client with a local SQLite mailbox and optional AI assistance through Ollama. Search by name and domain, see which conversations still need a reply, and keep drafts and follow-ups in one place.
 
-[Windows user guide](docs/windows-0.12.txt) · [Architecture](docs/architecture.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md)
+![Folio reading a fictional message about exhibition posters, with the inbox and follow-up views on the left](docs/inbox.png)
 
-## 0.12.3 Windows preview
+**0.13.0-alpha.1** builds on the 0.12.3 sync and follow-up fixes. It still opens in a browser window. The independent Windows host is planned for 0.13.
 
-**Waiting for reply** shows one outstanding sent message per linked conversation. Sync Inbox, Sent and any folders where you keep replies. Folio uses cached reply headers across folders. When headers are missing it looks for a reply prefix, matching subject and matching email address in the same mailbox within 60 days. **Needs attention** also checks the IMAP Answered flag. The first sync refreshes flag metadata for older caches.
+[Windows guide](docs/windows-0.12.txt) · [Feature notes](docs/preview-notes.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
-In either view, click a row’s checkmark, press **D**, or choose **Dismiss** in the reader or selection menu. Shift-click or Ctrl-click to select multiple messages. Dismissal stays local and leaves new messages eligible. Use **Undo** within eight seconds or open the original message and choose **More actions → Undo dismissal**.
+## Try it on Windows
 
-## 0.12.2 Windows preview
+1. Check [Releases](https://github.com/torikiki/folio-mail/releases) for a Windows x64 ZIP. If there is no package yet, use the source instructions below.
+2. Extract the entire archive. Start **Start Folio Test.cmd** and check for **Folio TEST**. Import a fictional EML file. The test profile persists between sessions and can still access the network.
+3. Try **Ctrl+Shift+K** to find a contact in English or Italian. Select a follow-up and press **D** to dismiss it locally. Undo is available for eight seconds.
+4. Choose **Settings → Quit Folio** before switching versions. Back up your regular profile before using **Start Folio.cmd**. This alpha has not been validated with a live mailbox on Windows.
 
-Folio retries an interrupted folder scan once on a fresh connection. If the
-folder still fails, Sync activity identifies the stage and error. A failed
-download can resume from cached mail on the next sync.
-
-Review Settings > Pending sync. Keep local preserves the folder change in
-Folio only. Cancel change restores the last known server state. Neither
-option reverses changes already made on the server.
-
-For a server with UIDPLUS but no MOVE, you can enable Use verified moves
-under Settings > Accounts > your account > Two-way IMAP sync. The option
-starts off. Review pending moves first, including Trash. Enabling this
-option applies to queued and future moves. The list shows up to 100 changes.
-
-Folio checks the destination folder identity, the specific UID returned
-by the server and the message size. It rechecks the source folder and
-message before removing just that original. This takes several steps.
-An interruption may leave two copies. If a move is uncertain, check both
-folders in webmail before clearing it. Without either extension, choose
-Keep local or Cancel change and make any server move in webmail.
-
-## 0.12.1 Windows preview
-
-Press **Ctrl+Shift+K** and ask “Find Mia at Example” or “Trova Mia di Example”. Select a matching address to see its messages across From, To and CC. The first lookup builds a local SQLite index. The index refreshes when mail changes. Straightforward contact searches run without a model. More complex contact questions can use a configured local Ollama model.
-
-Right-click sidebar items to pin, move or remove an AI Smart View. Drag rows among siblings or drag headings to reorder groups. Pins stay at the top. Sidebar settings persist locally. Removing a view leaves mail untouched.
-
-## What works in 0.12
+## Mail and calendar
 
 - Connect IMAP accounts, send over SMTP, import EML files and search cached mail.
 - Opt in to two-way sync for flags, read state and folder moves. Server draft copies have a separate switch.
@@ -61,14 +38,16 @@ npm ci --ignore-scripts
 
 For offline exploration, choose **Import .eml** and use synthetic mail. To exit, choose **Settings → Quit Folio**. The Node packages support tests only. The Windows ZIP includes its own runtime and vendor directory for **Start Folio.cmd**. Those directories are excluded from Git, so use the Python command above in a checkout.
 
-## Working on Folio
+## Get involved
 
-Keep `main` as the reviewed baseline. Start small feature branches from `develop`, run the checks and open a pull request against `develop`. Review the combined changes before merging to `main`. See [the development guide](docs/architecture.md) for the release checks.
-
-The original personalized distribution stays outside Git. Set up your own signature in **Settings → Accounts**. Choose the optional Domino preset or enter both server addresses yourself. Check the addresses before entering credentials.
+[Report a bug or suggest a feature](https://github.com/torikiki/folio-mail/issues/new/choose). Read the [contribution guide](CONTRIBUTING.md) and [architecture notes](docs/architecture.md) before proposing changes. For sensitive reports see [SECURITY.md](SECURITY.md).
 
 ## Private data
 
 The Windows profile lives in `%LOCALAPPDATA%\Folio`. The mail database and backups contain readable mail. Keep them outside the checkout. Never attach a real database, exported settings, signature, launch URL, unredacted screenshot or message to an issue. Use fictional addresses under `.test` for fixtures.
+
+## Licence
+
+The project licence is undecided. No open-source licence has been granted for Folio’s original code. Third-party components retain their own terms.
 
 Inter and Lucide credits and license text are preserved in [app/index.html](app/index.html).

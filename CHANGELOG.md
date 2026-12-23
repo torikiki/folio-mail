@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.0-alpha.1 · Unreleased
+
+Contributor preview of the 0.12.3 engine and UI. Adds setup, contribution and security guides, a fictional mailbox screenshot and Windows packaging instructions. The browser launcher remains in place.
+
 ## 0.12.3 · Preview · 22 December 2026
 
 - Resolve linked replies across cached folders, account for clock differences and consolidate repeated Sent entries. Fall back to the correspondent and subject for replies with missing headers.

@@ -34,3 +34,11 @@ The Python tests use temporary stores, local network fixtures and simulated serv
 - Use disposable accounts for end-to-end testing. Check incoming sync, draft reopen, attachment downloads and a single confirmed submission. Investigate uncertain delivery before retrying.
 - Verify backups with a separate test profile. Check upgrade and recovery before relying on a new version.
 - Document the tested versions, failures and outstanding Windows checks in the release notes.
+
+## Maintainer release checklist
+
+- Inspect the reachable history, author details, issues, pull requests, tags, release assets, Actions logs and artifacts for private data. Check the permissions on any included third-party material.
+- Require pull requests and the **Offline tests** status check on main. Block force pushes and deletion. Leave approval count at zero while there is only one maintainer. Check the rules again after changing visibility.
+- After review and merge, run **Actions → Windows draft** on main. The workflow tests the checkout, verifies the embedded Python runtime against its published SHA-256, builds from an explicit list and creates an unpublished prerelease. For a local build run `python tools/package_windows.py` from a clean Windows x64 checkout using Python 3.14.11.
+- Download the draft ZIP, compare its SHA-256 with the sidecar, inspect its contents and extract into a fresh folder. Verify **Start Folio Test.cmd**, import, search, draft persistence, dismissal, quit and restart. Complete the disposable-account checks above and check backup restoration.
+- Record Windows results and known limitations in the draft before publishing. Update the version in the app, packaging script and workflow together for the next build.

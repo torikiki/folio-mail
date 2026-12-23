@@ -53,3 +53,13 @@ Thumbs.db
 
 !package.json
 !package-lock.json
+
+# Local release and debug files
+*.dmp
+*.har
+*.trace
+*.p7b
+*.kdbx
+*.tar.gz
+*.7z
+*.whl
