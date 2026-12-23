@@ -9,10 +9,27 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = "Folio-0.13.0-alpha.1-Windows-x64"
+NAME = "Folio-0.13.0-Windows-x64"
 URL = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
 DIGEST = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 FILES = (
+    "Folio.exe",
+    "README.txt",
+    "app/desktop.py",
+    "app/launch.py",
+    "app/review.py",
+    "Start Folio Browser.cmd",
+    "Start Folio Browser Test.cmd",
+    "native/Microsoft.Web.WebView2.LICENSE.md",
+    "native/WebView2Loader.dll",
+    "native/build_launcher.py",
+    "native/distlib-LICENSE.txt",
+    "native/folio.ico",
+    "native/folio.svg",
+    "native/launcher-LICENSE.txt",
+    "docs/samples/01-request.eml",
+    "docs/samples/02-fyi.eml",
+
     "Start Folio.cmd", "Start Folio Test.cmd", "README.md", "CHANGELOG.md",
     "SECURITY.md", "CONTRIBUTING.md", "ROADMAP.md", "requirements.txt",
     "docs/windows-0.12.txt", "docs/preview-notes.md", "docs/architecture.md",
@@ -43,6 +60,8 @@ def build():
             raise SystemExit("Unexpected Python runtime checksum")
         with zipfile.ZipFile(archive) as z:
             z.extractall(stage / "runtime")
+        (stage / "runtime/python314._pth").write_text(
+            "python314.zip\n.\n..\\app\n..\\vendor\n", encoding="ascii")
         subprocess.run([sys.executable, "-m", "pip", "install", "--no-compile",
                         "--only-binary=:all:", "--no-deps", "--target", "vendor",
                         "-r", "requirements.txt"], cwd=stage, check=True)

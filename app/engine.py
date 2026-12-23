@@ -140,6 +140,7 @@ def parse(raw):
     data=dict(title=subj or '(No subject)',address=addr or sender,name=name or addr or sender or 'Unknown sender',
               recipients=to,cc=field(msg,'Cc'),reply=field(msg,'Reply-To') or addr or sender,body=body.replace('\r\n','\n')[:300000],
               mid=ids[0] if ids else '',refs=list(dict.fromkeys(refs))[-40:],
+              automated=field(msg,'Auto-Submitted').lower().split(';')[0].strip() not in ('','no'),
               news=bool(msg.get('List-Unsubscribe') or msg.get('List-Id') or field(msg,'Precedence').lower() in ('bulk','list')),
               stamp=stamp,inline=images,rich=rich[:2000000], files=[[n,len(b)] for n,b in parts])
     return data,parts
@@ -159,6 +160,9 @@ class Store:
         self.path=path
         self.keys={}
         self.progress=Progress()
+        self.sync_queue={}
+        self.flushing=None
+        self.pending_config={}
         with self.db() as c:
             c.executescript("""
             pragma journal_mode=WAL;
@@ -176,7 +180,7 @@ class Store:
             c.execute("insert or ignore into account(id,data) values(1,?)",(dumps(dict(name='Local',address='',kind='local')),))
         # Populate compact summaries for old profiles. Never modify original message data.
         with self.db() as c:
-            ids=[r[0] for r in c.execute('select id from message except select id from preview')]
+            ids=[r[0] for r in c.execute('select m.id from message m where not exists(select 1 from preview p where p.id=m.id)')]
             for j in range(0,len(ids),100):
                 group=ids[j:j+100]
                 for i,raw in c.execute('select id,data from message where id in ('+','.join('?'*len(group))+')',group):
@@ -280,7 +284,7 @@ class Store:
         return self.update_many([i],values)
     def update_many(self,ids,values):
         check(isinstance(ids,list) and ids and all(type(i) is int and i>0 for i in ids),'Invalid message selection.')
-        patch={k:v for k,v in values.items() if k in ('flag','folder','unread','wakeAt','needs','label','pin','muted','waiting','dismissed')}
+        patch={k:v for k,v in values.items() if k in ('flag','folder','unread','wakeAt','needs','label','pin','muted','trackReply','dismissed')}
         with self.db() as c:
             c.execute('begin immediate')
             import mail_sync
@@ -423,8 +427,23 @@ def register(store,p):
             if b['role'] in ('Archive','Trash','Sent') or b['role']=='Drafts' and a['syncDrafts']:
                 if b['id'] not in a['selected']:a['selected'].append(b['id'])
     with folder_lock:
-        check(not store.progress.snapshot()['running'],'Finish synchronization before saving account settings.')
-        return store.register(a,pw,p.get('remember',False),idx)
+        # A server mutation already in flight must finish before changing
+        # write permissions. Persist unrelated preferences immediately.
+        remember=p.get('remember',False)
+        if idx and store.flushing==idx:
+            current=store.account(idx)
+            modes=('twoWay','verifiedMoves','syncDrafts')
+            if any(bool(current.get(k))!=a[k] for k in modes):
+                interim={**a,**{k:bool(current.get(k)) for k in modes}}
+                interim['selected']=current['selected']
+                store.register(interim,pw,remember,idx)
+                store.pending_config[idx]=a
+                enqueue_sync(store,[idx])
+                return dict(id=idx,pending=True)
+        result=store.register(a,pw,remember,idx)
+        store.pending_config.pop(result,None)
+        if store.progress.snapshot()['running']:enqueue_sync(store,[result])
+        return result
 def examine(cl,box):
     ok,_=cl.select(quote(box),readonly=True)
     check(ok=='OK','Cannot open folder read-only.')
@@ -634,12 +653,52 @@ class ReadSession:
                 caps=self.a.get('_caps',getattr(cl,'capabilities',()))
                 self.a['_caps']=set(caps)-{'CONDSTORE'}
 
+def enqueue_sync(store,ids):
+    store.sync_queue.update(dict.fromkeys(ids))
+    store.progress.step(queued=list(store.sync_queue))
+
+def flush_current(store,client,a):
+    import mail_sync
+    idx=a['id']
+    with folder_lock:
+        current=store.account(idx)
+        if any(bool(current.get(k))!=bool(a.get(k)) for k in ('twoWay','verifiedMoves','syncDrafts')):
+            return
+        store.flushing=idx
+    try:
+        mail_sync.flush(store,client,a)
+    finally:
+        with folder_lock:
+            store.flushing=None
+            config=store.pending_config.pop(idx,None)
+            if config:
+                try:
+                    store.register(config,store.password(idx),store.account(idx)['remember'],idx)
+                except Exception as exc:
+                    store.progress.issue('Write settings could not be applied. Review account settings. '+err(exc))
+
 def run_sync(store,ids):
+    job=store.progress
+    while True:
+        try:
+            sync_batch(store,ids)
+        except Exception as exc:
+            job.issue(err(exc))
+        with folder_lock:
+            if not store.sync_queue:
+                job.finish()
+                return
+            ids=list(store.sync_queue)
+            store.sync_queue.clear()
+            job.step(queued=[],phase='connecting',account='',folder='')
+            job.inc(accounts=len(ids))
+
+def sync_batch(store,ids):
     from contextlib import ExitStack
     job=store.progress
     try:
         accounts=[store.account(i) for i in ids]
-        job.step(folders=sum(len(a['selected']) for a in accounts))
+        job.inc(folders=sum(len(a['selected']) for a in accounts))
         planned=[]
         for a in accounts:
             job.step(phase='connecting',account=a['name'],folder='')
@@ -662,7 +721,7 @@ def run_sync(store,ids):
                                 a['selected']=new['selected']=[f['id'] for f in fresh]
                                 c.execute('update account set data=? where id=?',(dumps(new),a['id']))
                     import mail_sync
-                    try:mail_sync.flush(store,client,a)
+                    try:flush_current(store,client,a)
                     except Exception as e:
                         if not interrupted(e):raise
                         job.issue(a['name']+' · Upload interrupted. Check Pending sync and webmail. '+err(e))
@@ -693,7 +752,7 @@ def run_sync(store,ids):
             except Exception as e: job.issue(a['name']+' · '+err(e))
         job.step(phase='finishing')
     except Exception as e: job.issue(err(e))
-    finally: job.finish()
+
 
 def transfer(store,a,reads,entries,reuse):
     progress=store.progress
@@ -717,6 +776,8 @@ def _start_sync(store,ids):
     check(ids and set(ids)<=enabled,'Select an unlocked account.')
     if store.progress.begin(ids):
         threading.Thread(target=run_sync,args=(store,ids),daemon=True,name='Folio sync').start()
+    else:
+        enqueue_sync(store,ids)
     return store.progress.snapshot()
 
 def sync(store,idx):
@@ -845,7 +906,7 @@ def deliver(store,p):
             submitted=True
             refused=client.sendmail(a['address'],targets,raw)
         data,_=parse(raw)
-        data.update(folder='Sent',unread=False,waiting=True,bcc=p['bcc'])
+        data.update(folder='Sent',unread=False,bcc=p['bcc'])
         i=store.put(a['id'],'sent','1',key,data,files)
         with store.db() as c:
             if a.get('twoWay'):

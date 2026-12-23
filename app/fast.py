@@ -38,8 +38,10 @@ def state(s,p):
     messages=[]
     deleted=[]
     with s.db() as c:
+        first=bool(p.get('first'))
         now=int(time.time()*1000)
-        c.execute("""update message set local=json_set(local,'$.folder','Inbox','$.wakeAt',0)
+        if not first or not c.execute('select 1 from message limit 1 offset 200').fetchone():
+            c.execute("""update message set local=json_set(local,'$.folder','Inbox','$.wakeAt',0)
             where json_extract(local,'$.wakeAt') between 1 and ?""",(now,))
         last=c.execute('select coalesce(max(seq),0) from changed').fetchone()[0]
         cursor=p.get('cursor')
@@ -47,7 +49,7 @@ def state(s,p):
         sql="""select m.id,m.acct,m.uid,m.box,coalesce(p.summary,m.data),m.local from message m
            left join preview p on p.id=m.id """
         args=()
-        if full:sql+='order by m.stamp desc,m.id desc'
+        if full:sql+='order by m.stamp desc,m.id desc'+(' limit 201' if first else '')
         else:
             sql+='where m.id in (select id from changed where seq>?)'
             args=(cursor,)
@@ -55,15 +57,14 @@ def state(s,p):
         for i,acct,uid,box,summary,local in c.execute(sql,args):
             m=json.loads(summary)
             if len(m.get('body',''))>320:
-                if 'needs' not in m:
-                    m['hint']=bool(re.search(r'\?|please (confirm|review)|urgent|entro |conferma|scadenza',m['body'],re.I))
                 m['body']=m['body'][:320]
                 m['lazy']=True
                 for field in ('html','inline','rich'):m.pop(field,None)
             m.update(json.loads(local))
             m.update(id=i,acct=acct,key=uid if box=='draft' else '',remote=box.startswith('imap:'))
             messages.append(m)
-    return dict(instance=s.instance,cursor=last,full=full,deleted=deleted,messages=messages,
+    partial=first and len(messages)>200
+    return dict(desktop=hasattr(s,'desktop_test'),partial=partial,instance='' if partial else s.instance,cursor=last,full=full,deleted=deleted,messages=messages,
                 accounts=s.accounts(),settings=s.get('settings',{}),windows=os.name=='nt',pending=mail_sync.pending_count(s))
 
 def body_search(s,terms):

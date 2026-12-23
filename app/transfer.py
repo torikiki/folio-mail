@@ -23,6 +23,7 @@ def values(a):
                   layout=dict(mini=layout.get('mini') is True,nav=integer(layout.get('nav',0),0,300),
                               list=integer(layout.get('list',0),0,640)),
                   labels={},custom={},model=string(a.get('model',''),120))
+    if prefs.get('theme') in ('Light','Dark'):settings['appearance']['theme']=prefs['theme']
     used=set(RESERVED)
     for k in ['labels','custom']:
         pairs=a.get(k,{})

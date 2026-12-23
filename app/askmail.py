@@ -40,7 +40,7 @@ def search(store,p):
     interpreted = False
     if not plan and people.INTENT.search(norm(q)) and model and 'cloud' not in model.lower():
         try:
-            plan = people.model_plan(q, ollama(dict(task='contact',model=model,text=q)))
+            plan = people.model_plan(q, ollama(dict(memory=store.get('settings',{}).get('aiMemory'),task='contact',model=model,text=q)))
             interpreted = bool(plan)
         except (Problem,ValueError,TypeError,KeyError):
             pass
@@ -59,7 +59,7 @@ def search(store,p):
     if p.get('expand'):
         model=store.get('settings',{}).get('model','')
         check(model and 'cloud' not in model.lower(),'Choose a local Ollama model.')
-        response=ollama(dict(task='terms',model=model,text=q))
+        response=ollama(dict(memory=store.get('settings',{}).get('aiMemory'),task='terms',model=model,text=q))
         try:more=json.loads(response[response.index('['):response.rindex(']')+1])
         except ValueError:raise Problem('Could not expand the question. Try Search again.')
         check(isinstance(more,list),'Invalid search terms.')
@@ -155,4 +155,4 @@ def analyze(store,p):
             x.pop('opening')
             x['related']=x['related'][:1]
         payload=json.dumps(dict(question=question,messages=sources),ensure_ascii=False)
-    return ollama(dict(task='evidence',model=model,text=payload))
+    return ollama(dict(memory=store.get('settings',{}).get('aiMemory'),task='evidence',model=model,text=payload))

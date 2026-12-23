@@ -21,6 +21,12 @@ async function test(line){
  try{
  w.eval(ui)
  await waitFor(()=>$('.welcome'))
+ click('settings');click('ai')
+ $('#model').value='qwen3.5:9b'
+ $('#aiMemory').value='eco';click('aimodel');await w.drain()
+ assert.equal((await post({opName:'state'})).settings.aiMemory,'eco')
+ click('settings');click('ai');click('aioff');await w.drain()
+ assert.equal((await post({opName:'state'})).settings.model,'')
  // Persisted sidebar controls use the real menu and the same SQLite profile.
  function context(key,command){
   const row=Array.from(w.document.querySelectorAll('nav [data-side]')).find(el=>el.dataset.side===key)
@@ -180,6 +186,12 @@ async function test(line){
  assert.equal(t.document.querySelectorAll('.askHit').length,2)
  act('close')
  // A row check must not open the message or enqueue any IMAP actions.
+ act('view:Needs attention')
+ assert(!sel('aside .dismissRow'))
+ act('view:Inbox')
+ act('more')
+ sel('#menu [data-act="needs"]').click()
+ await t.drain()
  act('view:Needs attention')
  const dismiss=sel('aside .dismissRow')
  assert(dismiss)

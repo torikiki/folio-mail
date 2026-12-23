@@ -16,6 +16,13 @@ def dispatch(store,op,p):
         import mail_sync
         if op!='changes':mail_sync.cancel(store,p['ticket'],op=='keepLocal')
         return mail_sync.review(store)
+    if op=='reviewFollow':
+        from review import review
+        return review(store,p)
+    if op=='desktop':
+        check(hasattr(store,'desktop_test'),'Open Folio.exe for desktop settings.')
+        from desktop import option
+        return option(store,p)
     if op=='pulse':
         import watcher
         return watcher.pulse(store)
@@ -60,7 +67,7 @@ def dispatch(store,op,p):
     if op=='file':
         n,content=store.attachment(int(p['id']),int(p['index']))
         return dict(name=n,data=encoded(content))
-    if op=='ollama': return ollama(p)
+    if op=='ollama': return ollama(dict(p,memory=store.get('settings',{}).get('aiMemory')))
     if op=='calendar': return calendar(store,p)
     if op=='ping': return True
     raise Problem('Unknown operation.')
@@ -101,6 +108,8 @@ class Handler(BaseHTTPRequestHandler):
             p=json.loads(self.rfile.read(n))
             op=p.pop('opName')
             if op=='quit':
+                check(not self.server.store.progress.snapshot()['running'],'Sync in progress. Wait for it to finish before quitting.')
+                check(not self.server.store.pending_config,'Wait for pending write settings before quitting.')
                 self.reply(200,b'{"result":true}')
                 self.server.stop.set()
                 return
@@ -136,7 +145,7 @@ def main(argv=None):
     run(test_profile=parser.parse_args(argv).test_profile)
 
 
-def run(*, test_profile=False):
+def run(*, test_profile=False, desktop_mode=False, tray=False):
     data = profile_directory(test_profile)
     if test_profile:
         if data.resolve() == profile_directory().resolve():
@@ -152,13 +161,17 @@ def run(*, test_profile=False):
                 (data/'reopen').touch()
                 return
         srv=create(data, test_profile=test_profile)
-        recovery.daily(srv.store)
-        backup_check=time.monotonic()
+        backup_check=time.monotonic()-3580
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         url='http://'+srv.addr+'/#'+srv.key
-        print('Folio 0.13.0-alpha.1  |  Local mail engine running. Keep this window open.')
+        print('Folio 0.13.0  |  Local mail engine running. Keep this window open.')
         print('Use Settings > Quit Folio when finished. Ctrl+C also stops the server.')
         try:
+            if desktop_mode:
+                from desktop import Host
+                (data/'reopen').unlink(missing_ok=True)
+                Host(srv,data,url,tray).run()
+                return
             browser=None
             if os.name=='nt':
                 for folder in ('ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA'):
@@ -183,7 +196,7 @@ def run(*, test_profile=False):
                     signal.unlink(missing_ok=True)
                     srv.last=time.monotonic()
                     show()
-                if time.monotonic()-srv.last>300 and not srv.store.progress.snapshot()["running"]: break
+                # A suspended WebView or sleeping PC can miss heartbeats. Quit explicitly.
         except KeyboardInterrupt: pass
         finally:
             srv.shutdown()

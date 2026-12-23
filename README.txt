@@ -1,0 +1,72 @@
+Folio 0.13.0 · Windows x64 desktop preview · 23 December 2026
+
+First launch
+
+1. In your current version, use Settings > Backups and check the new backup.
+   Wait for active sync and sends to finish. Use Settings > Quit Folio.
+2. Extract the entire ZIP into a new permanent folder. Keep Folio.exe with
+   its app, native, vendor and runtime folders. This portable preview is
+   unsigned and needs Microsoft Edge WebView2 Runtime on Windows x64.
+3. For an isolated trial, double-click Start Folio Test.cmd. Look for
+   Folio TEST. This profile is separate and persistent. It has network
+   access, so use synthetic messages. Two sample emails are in docs/samples.
+   Use Settings > Import .eml to try them. Quit from Settings when done.
+4. Open Folio.exe for your existing profile. The cache and account settings
+   stay in %LOCALAPPDATA%\Folio. The test profile uses Folio-Test instead.
+   The app may resume syncing unlocked accounts and pending server actions.
+
+Desktop controls
+
+Closing or minimising the window keeps the mail engine in the Windows tray.
+Click the tray icon or launch Folio.exe again to reopen it. Use Settings >
+Quit Folio or right-click the tray icon to exit. Close the composer and let
+sync finish first. Window position and size are saved on normal shutdown.
+
+Settings > Desktop settings controls count-only tray notifications and
+optional launch at Windows sign-in. Startup is off by default. It opens
+Folio in the tray. Turn it off before moving or replacing the folder.
+Notifications are for newly downloaded unread Inbox mail dated within
+15 minutes. Windows notification preferences can suppress them. The tray
+refreshes unlocked IMAP mailboxes approximately every two minutes.
+
+If the desktop host fails, install or repair Microsoft Edge WebView2 Runtime
+from https://developer.microsoft.com/microsoft-edge/webview2/ or use
+Start Folio Browser.cmd for your existing mail. Start Folio Browser Test.cmd
+opens the test profile in browser mode. Quit the active instance first.
+
+Follow-ups are manual
+
+Choose Needs attention on a received message or Track reply on a sent one.
+You can also right-click an email. Choose Mark done to clear it. In either
+list, use the checkmark or D for dismissal with Undo. Shift-click or Ctrl-click
+to dismiss more than one. Tracking does not change read status or flags.
+Automatic guesses from old versions disappear. Explicit choices and
+dismissals remain local. New mail never adds or removes a task by itself.
+Trashed, snoozed and draft messages stay out of these lists.
+
+Optional AI review
+
+Set an installed local Ollama model under Settings > Local AI. An example
+is qwen3.5:9b. In either follow-up list, choose Review with AI, then review
+recent mail or check tracked items. You can also right-click a single email.
+Folio uses the selected account scope and reviews up to eight conversations
+at a time, in sequence. Review next continues to older mail. Closing stops
+further checks after the current request. Nothing is scanned automatically.
+
+Folio asks Ollama on 127.0.0.1:11434 to consider the subject, participants,
+dates and up to 3,500 characters of the target plus excerpts of up to four
+messages linked by reply headers. Attachments are excluded. Review requires
+a downloaded model with local metadata and structured output support.
+Review the quoted text and explanation before accepting a change. A quote
+match verifies the words only. Missing headers, partial sync and shortened
+text can affect the decision. Skip leaves the message unchanged. The model
+cannot send mail, change folders or approve its own suggestions.
+
+Preview status
+
+Tested with synthetic mail, temporary SQLite profiles, simulated servers,
+mocked desktop callbacks and simulated AI responses on Linux. Windows
+launch, notifications, live accounts and real model accuracy still need
+testing. No installer, automatic updates or code signing in this build.
+
+Earlier release notes and reference (historical behavior)

@@ -4,7 +4,7 @@ Folio is a Windows email client with a local SQLite mailbox and optional AI assi
 
 ![Folio reading a fictional message about exhibition posters, with the inbox and follow-up views on the left](docs/inbox.png)
 
-**0.13.0-alpha.1** builds on the 0.12.3 sync and follow-up fixes. It still opens in a browser window. The independent Windows host is planned for 0.13.
+**0.13.0 desktop preview** opens in a native Windows window using WebView2. Track follow-ups manually or review suggestions from a local model. The browser launchers remain available.
 
 [Windows guide](docs/windows-0.12.txt) · [Feature notes](docs/preview-notes.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
@@ -13,7 +13,7 @@ Folio is a Windows email client with a local SQLite mailbox and optional AI assi
 1. Check [Releases](https://github.com/torikiki/folio-mail/releases) for a Windows x64 ZIP. If there is no package yet, use the source instructions below.
 2. Extract the entire archive. Start **Start Folio Test.cmd** and check for **Folio TEST**. Import a fictional EML file. The test profile persists between sessions and can still access the network.
 3. Try **Ctrl+Shift+K** to find a contact in English or Italian. Select a follow-up and press **D** to dismiss it locally. Undo is available for eight seconds.
-4. Choose **Settings → Quit Folio** before switching versions. Back up your regular profile before using **Start Folio.cmd**. This alpha has not been validated with a live mailbox on Windows.
+4. Choose **Settings → Quit Folio** before switching versions. Back up your regular profile before using **Start Folio.cmd**. This desktop preview has not been validated with a live mailbox on Windows.
 
 ## Mail and calendar
 

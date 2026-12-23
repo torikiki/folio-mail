@@ -1,35 +1,72 @@
-# Preview features
+Folio 0.13.0 · Windows x64 desktop preview · 23 December 2026
 
-## 0.12.3 Windows preview
+First launch
 
-**Waiting for reply** shows one outstanding sent message per linked conversation. Sync Inbox, Sent and any folders where you keep replies. Folio uses cached reply headers across folders. When headers are missing it looks for a reply prefix, matching subject and matching email address in the same mailbox within 60 days. **Needs attention** also checks the IMAP Answered flag. The first sync refreshes flag metadata for older caches.
+1. In your current version, use Settings > Backups and check the new backup.
+   Wait for active sync and sends to finish. Use Settings > Quit Folio.
+2. Extract the entire ZIP into a new permanent folder. Keep Folio.exe with
+   its app, native, vendor and runtime folders. This portable preview is
+   unsigned and needs Microsoft Edge WebView2 Runtime on Windows x64.
+3. For an isolated trial, double-click Start Folio Test.cmd. Look for
+   Folio TEST. This profile is separate and persistent. It has network
+   access, so use synthetic messages. Two sample emails are in docs/samples.
+   Use Settings > Import .eml to try them. Quit from Settings when done.
+4. Open Folio.exe for your existing profile. The cache and account settings
+   stay in %LOCALAPPDATA%\Folio. The test profile uses Folio-Test instead.
+   The app may resume syncing unlocked accounts and pending server actions.
 
-In either view, click a row’s checkmark, press **D**, or choose **Dismiss** in the reader or selection menu. Shift-click or Ctrl-click to select multiple messages. Dismissal stays local and leaves new messages eligible. Use **Undo** within eight seconds or open the original message and choose **More actions → Undo dismissal**.
+Desktop controls
 
-## 0.12.2 Windows preview
+Closing or minimising the window keeps the mail engine in the Windows tray.
+Click the tray icon or launch Folio.exe again to reopen it. Use Settings >
+Quit Folio or right-click the tray icon to exit. Close the composer and let
+sync finish first. Window position and size are saved on normal shutdown.
 
-Folio retries an interrupted folder scan once on a fresh connection. If the
-folder still fails, Sync activity identifies the stage and error. A failed
-download can resume from cached mail on the next sync.
+Settings > Desktop settings controls count-only tray notifications and
+optional launch at Windows sign-in. Startup is off by default. It opens
+Folio in the tray. Turn it off before moving or replacing the folder.
+Notifications are for newly downloaded unread Inbox mail dated within
+15 minutes. Windows notification preferences can suppress them. The tray
+refreshes unlocked IMAP mailboxes approximately every two minutes.
 
-Review Settings > Pending sync. Keep local preserves the folder change in
-Folio only. Cancel change restores the last known server state. Neither
-option reverses changes already made on the server.
+If the desktop host fails, install or repair Microsoft Edge WebView2 Runtime
+from https://developer.microsoft.com/microsoft-edge/webview2/ or use
+Start Folio Browser.cmd for your existing mail. Start Folio Browser Test.cmd
+opens the test profile in browser mode. Quit the active instance first.
 
-For a server with UIDPLUS but no MOVE, you can enable Use verified moves
-under Settings > Accounts > your account > Two-way IMAP sync. The option
-starts off. Review pending moves first, including Trash. Enabling this
-option applies to queued and future moves. The list shows up to 100 changes.
+Follow-ups are manual
 
-Folio checks the destination folder identity, the specific UID returned
-by the server and the message size. It rechecks the source folder and
-message before removing just that original. This takes several steps.
-An interruption may leave two copies. If a move is uncertain, check both
-folders in webmail before clearing it. Without either extension, choose
-Keep local or Cancel change and make any server move in webmail.
+Choose Needs attention on a received message or Track reply on a sent one.
+You can also right-click an email. Choose Mark done to clear it. In either
+list, use the checkmark or D for dismissal with Undo. Shift-click or Ctrl-click
+to dismiss more than one. Tracking does not change read status or flags.
+Automatic guesses from old versions disappear. Explicit choices and
+dismissals remain local. New mail never adds or removes a task by itself.
+Trashed, snoozed and draft messages stay out of these lists.
 
-## 0.12.1 Windows preview
+Optional AI review
 
-Press **Ctrl+Shift+K** and ask “Find Mia at Example” or “Trova Mia di Example”. Select a matching address to see its messages across From, To and CC. The first lookup builds a local SQLite index. The index refreshes when mail changes. Straightforward contact searches run without a model. More complex contact questions can use a configured local Ollama model.
+Set an installed local Ollama model under Settings > Local AI. An example
+is qwen3.5:9b. In either follow-up list, choose Review with AI, then review
+recent mail or check tracked items. You can also right-click a single email.
+Folio uses the selected account scope and reviews up to eight conversations
+at a time, in sequence. Review next continues to older mail. Closing stops
+further checks after the current request. Nothing is scanned automatically.
 
-Right-click sidebar items to pin, move or remove an AI Smart View. Drag rows among siblings or drag headings to reorder groups. Pins stay at the top. Sidebar settings persist locally. Removing a view leaves mail untouched.
+Folio asks Ollama on 127.0.0.1:11434 to consider the subject, participants,
+dates and up to 3,500 characters of the target plus excerpts of up to four
+messages linked by reply headers. Attachments are excluded. Review requires
+a downloaded model with local metadata and structured output support.
+Review the quoted text and explanation before accepting a change. A quote
+match verifies the words only. Missing headers, partial sync and shortened
+text can affect the decision. Skip leaves the message unchanged. The model
+cannot send mail, change folders or approve its own suggestions.
+
+Preview status
+
+Tested with synthetic mail, temporary SQLite profiles, simulated servers,
+mocked desktop callbacks and simulated AI responses on Linux. Windows
+launch, notifications, live accounts and real model accuracy still need
+testing. No installer, automatic updates or code signing in this build.
+
+Earlier release notes and reference (historical behavior)

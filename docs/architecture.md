@@ -25,7 +25,7 @@ npm ci --ignore-scripts
 .venv/bin/python tests/check.py
 ```
 
-The Python tests use temporary stores, local network fixtures and simulated servers. The five Node suites cover selection, attachments, sync controls, follow-up matching and DOM integration with a temporary Python backend. Running the desktop application is a separate manual check.
+The Python tests use temporary stores, local network fixtures and simulated servers. The five Node suites cover selection, attachments, sync controls, manual tracking and AI approval and DOM integration with a temporary Python backend. Running the desktop application is a separate manual check.
 
 ## Release checks
 
@@ -35,10 +35,28 @@ The Python tests use temporary stores, local network fixtures and simulated serv
 - Verify backups with a separate test profile. Check upgrade and recovery before relying on a new version.
 - Document the tested versions, failures and outstanding Windows checks in the release notes.
 
-## Maintainer release checklist
+## Desktop host
 
-- Inspect the reachable history, author details, issues, pull requests, tags, release assets, Actions logs and artifacts for private data. Check the permissions on any included third-party material.
-- Require pull requests and the **Offline tests** status check on main. Block force pushes and deletion. Leave approval count at zero while there is only one maintainer. Check the rules again after changing visibility.
-- After review and merge, run **Actions → Windows draft** on main. The workflow tests the checkout, verifies the embedded Python runtime against its published SHA-256, builds from an explicit list and creates an unpublished prerelease. For a local build run `python tools/package_windows.py` from a clean Windows x64 checkout using Python 3.14.11.
-- Download the draft ZIP, compare its SHA-256 with the sidecar, inspect its contents and extract into a fresh folder. Verify **Start Folio Test.cmd**, import, search, draft persistence, dismissal, quit and restart. Complete the disposable-account checks above and check backup restoration.
-- Record Windows results and known limitations in the draft before publishing. Update the version in the app, packaging script and workflow together for the next build.
+Folio.exe uses a GUI launcher from distlib 0.4.4 and a small Python entry point.
+The launcher resolves runtime/pythonw.exe relative to its own directory.
+The host in app/desktop.py uses Win32 and WebView2 in a single-threaded apartment.
+app/launch.py opens the same locked profile and loopback server as app/folio.py.
+The background worker runs separately from the native message loop.
+The native code registers a current-user Run entry only when explicitly enabled.
+
+Rebuild the GUI launcher using native/build_launcher.py with pip's vendored
+distlib 0.4.4 and ImageMagick 6. The code creates the icon and updates the
+launcher resources. Preserve the license files under native.
+The x64 Microsoft WebView2Loader.dll came from r0x0r/pywebview at
+webview/lib/runtimes/win-x64/native/WebView2Loader.dll, Git blob
+ff8b1773d7c9e466f505581917c8dbae354f3416, SHA-256
+aab9cedc175f7c4173a864e4d8b5708ccde7a2bd5fd07ea7365e85944e6aaff3.
+The WebView2 browser runtime is installed separately.
+
+## Tracking
+
+Only needs or trackReply set to true in the local message state can add
+a task. Dismissed messages remain hidden. Historical waiting flags are
+ignored. Header references supply context for review. The review endpoint
+is read-only and accepts at most five message IDs from a single account.
+The same local update as a manual click is used only after explicit approval.

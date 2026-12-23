@@ -1,3 +1,45 @@
+Folio 0.12.5 · Windows x64 preview · 23 December 2026
+
+Back up your profile in Settings > Backups and quit the old version via
+Settings > Quit Folio. Extract this archive into a new folder. Use Start
+Folio Test.cmd for a separate test profile, or Start Folio.cmd for your
+existing mail. Closing the window keeps the local engine available.
+Use Settings > Quit Folio to stop it, especially before changing versions.
+
+Follow-up views in 0.12.5
+
+- Waiting for reply looks for a request in Sent. Needs attention looks for
+  one in Inbox. Both use local Italian and English rules. No AI is required.
+- The reader shows the matching sentence. Right-click a missed message and
+  choose Track reply in Sent or Needs attention in Inbox. Use the checkmark
+  or D to dismiss a suggestion locally. Undo is available in the toast.
+- Pinned messages come first, followed by flagged mail, urgency or deadline
+  wording, manual additions, requests and questions. Dates within each group
+  run newest first. Deadline wording can refer to dates that have passed.
+- Let older mail finish loading. Include Inbox, Sent and folders where you
+  file replies in sync. The rules check up to 1,600 cached characters and
+  the subject. Automatic replies, CC-only requests, partial downloads,
+  missing thread headers and multi-person exchanges can be misclassified.
+  The Auto-Submitted header is available for newly parsed mail.
+
+Changes carried over from 0.12.4
+
+- Large caches show recent mail first. Wait for older mail to load before
+  relying on search results, counts or follow-up suggestions.
+- Edit an account while syncing. Test & save still verifies the connection.
+  Changes to write permissions may wait for an active upload to finish.
+  Sync activity shows queued accounts. Repeated requests merge by account.
+  The queue and pending permission changes are held in memory.
+- Unread rows stand out in both themes. Choose Settings > Theme > Light.
+  Views > Unread keeps messages in the list until marked read explicitly.
+- Account labels in All accounts match the colors of linked calendar events.
+- Local AI is optional and runs on demand. In Settings > Local AI, select
+  Eco to ask Ollama to unload after each response, Standard for 30 seconds,
+  or Keep ready for five minutes. Turn off clears the configured model.
+  Normal mail, calendar and follow-up views work without Ollama.
+
+Earlier release notes and reference
+
 FOLIO    0.12                                      Windows x64 • package guide
 ────────────────────────────────────────────────────────────────────────────
 
@@ -341,8 +383,7 @@ DATA AND LIMITS
 The Windows package includes a private Python 3.14.11 runtime and source.
 Edge runs the approved interface in an app window, with a browser fallback.
 The backend binds only to 127.0.0.1 on a random port. Do not share the launch
-URL. Settings > Quit Folio stops the backend. Closing the window alone stops it
-after about five minutes of inactivity. Relaunching can reopen the window.
+URL. Settings > Quit Folio stops the backend. Closing the window alone leaves it running. Relaunch to reopen the window.
 
 Cache location is %LOCALAPPDATA%\Folio. Mail, drafts, attachments and event
 data are stored in an unencrypted SQLite database. Use your private Windows

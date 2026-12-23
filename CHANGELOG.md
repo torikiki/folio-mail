@@ -1,5 +1,14 @@
 # Changelog
 
+## Folio 0.13.0 · Windows desktop preview
+
+- Open Folio.exe in a Win32 window with WebView2 and an opt-in startup setting.
+- Keep unlocked mailboxes syncing when hidden. Show count-only tray alerts.
+- Retain the browser launcher and separate test profile.
+- Replace follow-up inference with explicit choices. Show a one-click control in the reader.
+- Add optional local AI review of recent mail, tracked items or one message with explicit approval.
+- Keep automatic message previews compact. Load longer excerpts only when requested.
+
 ## 0.13.0-alpha.1 · Unreleased
 
 Contributor preview of the 0.12.3 engine and UI. Adds setup, contribution and security guides, a fictional mailbox screenshot and Windows packaging instructions. The browser launcher remains in place.
