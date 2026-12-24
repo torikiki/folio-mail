@@ -37,7 +37,7 @@ const folders={Inbox:'Inbox',Drafts:'FilePenLine',Sent:'Send',Snoozed:'Clock3',A
 const views={Unread:'Mail','Needs attention':'Sparkles','Waiting for reply':'Hourglass',Flagged:'Flag',People:'Users',Newsletters:'Newspaper',Attachments:'Paperclip'}
 const custom={},modes=['Mail','Calendar','Contacts']
 let folder='Inbox',mode=0,acct=0,sel=0,filter='All mail',reverse=false,visible=[],expanded=new Set(),brief=false,toastTimer,activeDraft=null,src=null,month=new Date().getMonth(),year=new Date().getFullYear()
-let preferences={theme:'Dark',density:'Compact',size:'Small',faces:true,autoImages:true}
+let preferences={theme:'Dark',density:'Compact',size:'Small',faces:true,autoImages:false}
 
 function apply(){
  document.body.classList.toggle('light',preferences.theme==='Light')
@@ -563,6 +563,7 @@ function change(k,keep=false){
 function read(id){
  clearRange()
  sel=id;let m=current();if(!m)return
+ openedMail.add(m.id)
  expanded.clear();brief=false;root.classList.add('reading')
  if(folder!=='Unread'&&filter!=='Unread'&&!/(^|\s)is:unread(\s|$)/i.test(query.value.trim()||custom[folder]||'')&&m.unread){m.unread=false;patch(m,{unread:false})}
  render();side.querySelector('.chosen')?.scrollIntoView({block:'nearest'})
@@ -618,7 +619,7 @@ function settings(){
  const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}">${v}</button>`).join('')
  modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div>${desktopMode?button('Desktop settings','desktop'):''}<div class="section">Theme</div><div class="flex">${choices('theme',['Dark','Light'])}</div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. Turn this off to load images one message at a time.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.14.0 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.14.0 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -672,7 +673,7 @@ function action(a,el){
   const top=openGroup!==null&&openGroup!==row.key?el?.getBoundingClientRect?.().top:null
   clearRange();expanded.clear();brief=false
   openGroup=openGroup===row.key?null:row.key
-  sel=row.head.id
+  sel=row.head.id;openedMail.add(sel)
   render()
   if(top!=null){
    const header=side.querySelector('[data-act="bundle:'+sel+'"]')
@@ -693,7 +694,7 @@ function action(a,el){
  case 'more':pop(el,[[plainOnly?'Formatted message':'Plain text','plain','TextAlignStart'],[m.pin?'Unpin':'Pin','pin','Pin'],[m.muted?'Unmute':'Mute','muted','BellOff'],[m.unread?'Mark as read':'Mark unread','unread','Mail'],...trackingOption(m),['Move to inbox','restore','Inbox'],...moveOption([m]),['Label','tag','Tag'],[m.folder==='Trash'?'Restore':'Move to trash','trash','Trash2']]);break
 
  case 'focus':document.body.classList.toggle('focus');reader();break
- case 'history':expanded.has(+v)?expanded.delete(+v):expanded.add(+v);reader();break
+ case 'history':if(expanded.has(+v))expanded.delete(+v);else{expanded.add(+v);openedMail.add(current()?.parents[+v]?.id)}reader();break
 
  case 'format':$('#body').focus();document.execCommand(v);markDirty();break
  case 'upload':$('#upload').click();break
@@ -1455,6 +1456,8 @@ const companyTemplate=`<table cellpadding="0" cellspacing="0"><tr><td style="bor
 <strong>Your name</strong><br>Your role · Your company
 </td></tr></table>`
 const loadedImages=new Set()
+// Folio selects a message by itself at startup and after a move. Only mail the reader opened may contact other servers.
+const openedMail=new Set()
 function signatureMarkup(raw){
  const s=raw.trim()
  if(!s)return ''
@@ -1503,7 +1506,7 @@ function formatted(s,source=null,own=false){
    }
    if(/^https:\/\//i.test(src)){
     if(!own)attr+=' loading="lazy" decoding="async"'
-    if(!own&&!preferences.autoImages&&!loadedImages.has(source?.id)){blocked=true;return alt?'<span class="meta">'+alt+'</span>':''}
+    if(!own&&!(preferences.autoImages&&openedMail.has(source?.id))&&!loadedImages.has(source?.id)){blocked=true;return alt?'<span class="meta">'+alt+'</span>':''}
    }else if(!/^data:image\/(?:jpeg|png|gif|webp);base64,[a-z0-9+/=]+$/i.test(src))return alt
    return '<img src="'+esc(src)+'" alt="'+alt+'" referrerpolicy="no-referrer"'+attr+'>'
   }
@@ -1551,14 +1554,24 @@ function bodyMatches(term,id){
  return searchResults.get(term)?.has(id)
 }
 
+const splitAddresses=v=>v.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(x=>x.trim()).filter(Boolean)
+const bareAddress=v=>(v.match(/<([^<>]*)>\s*$/)?.[1]??v).trim().toLowerCase()
+// Compare whole addresses. A longer address can contain a shorter one.
+function replyAllCc(m,own,to){
+ const skip=new Set([...own,...splitAddresses(to)].map(bareAddress))
+ return splitAddresses([m.recipients,m.cc].filter(Boolean).join(', ')).filter(value=>{
+  const address=bareAddress(value)
+  if(skip.has(address))return false
+  skip.add(address);return true
+ }).join(', ')
+}
 function compose(kind='compose',contact,aiBody=''){
  const m=current(),edit=kind==='edit',fwd=kind==='forward',fresh=kind==='compose',reply=!fresh&&!edit&&!fwd
  if(!fresh&&m.lazy){loadBody(m).then(()=>{if(sel===m.id&&!shade.innerHTML)compose(kind,contact,aiBody)}).catch(failure);return}
  if(!fresh&&m.partial){toast('Download this message first.');return}
  const a=box(fresh?acct:m.acct)||boxes.find(x=>x.smtp)||boxes[0]
  const to=fresh?(contact==null?'':team[contact][1]):edit?m.recipients:fwd?'':m.out?m.recipients:m.reply||m.address
- const own=boxes.map(x=>x.address.toLowerCase())
- const allCc=kind==='replyall'?[m.recipients,m.cc].filter(Boolean).join(', ').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).filter(addr=>!own.concat([to.toLowerCase()]).some(v=>v&&addr.toLowerCase().includes(v))).join(', '):''
+ const allCc=kind==='replyall'?replyAllCc(m,boxes.map(x=>x.address),to):''
  const title=fresh?'':edit?m.title:(fwd?'Fwd: ':'Re: ')+m.title.replace(/^Re: /i,'')
  const refs=edit?(m.refs||[]):reply?[...(m.refs||[]),m.mid].filter(Boolean):[]
  activeDraft={previous:edit?(m.revision||'legacy'):'',key:edit?m.key:crypto.randomUUID(),refs,files:edit||fwd?m.files.map(([n,d],idx)=>[n,{id:m.id,idx,size:d}]):[],saved:edit}
@@ -1864,7 +1877,7 @@ async function calendars(data){
  calendarServers=data.servers
  rememberedCalendars=data.calendars
  if(origin!==shade.firstElementChild)return
- settingsPage('Calendars',`<p class="tip">Read-only · Europe/Rome. Automatic refresh every five minutes. Folio finds your calendars automatically.</p>
+ settingsPage('Calendars',`<p class="tip">Read-only · Times use this computer’s time zone. Automatic refresh every five minutes. Folio finds your calendars automatically.</p>
  ${data.servers.map(serverRow).join('')}
  ${data.warnings.map(x=>'<p class="error">'+esc(x)+'</p>').join('')}
  ${data.calendars.map((c,i)=>`<div class="flex">${icon('CalendarDays')}${esc(c.name)}${grow}${c.linked?button(c.locked?'Unlock account':'Linked · '+accounts[c.linked],'setup:'+c.linked):(c.locked?button('Reconnect','prefillCal:'+i):'')+btn('Trash2','Remove from Folio','uncal:'+c.id)}</div>`).join('')}
@@ -2000,7 +2013,7 @@ function handleLive(k,v,el,m){
  case 'calrefresh':run(loadEvents(true));break
  case 'addcal':el.disabled=true;run(calReq('add',{name:$('#calName').value,url:$('#url').value,user:$('#calUser').value,password:$('#calPass').value,remember:!!$('#calRemember')?.checked}).then(()=>{close();action('mode:1')}).finally(()=>el.disabled=false));break
  case 'uncal':if(confirm('Remove this calendar from Folio only?'))run(calReq(v==='import'?'clear':'delete',{id:v}).then(()=>{close();action('mode:1')}));break
- case 'event':{const e=calData.events[+v];modal(e.title,'<p>'+esc(e.date+' '+e.time)+'</p><p>'+esc(e.place)+'</p><p class="meta">'+esc([accounts[e.linked],e.calendar].filter(Boolean).join(' · '))+'</p>');break}
+ case 'event':{const e=calData.events[+v];modal(e.title,'<p>'+esc(e.first?e.first+' – '+e.last+(e.time?' · starts '+e.time:''):e.date+' '+e.time)+'</p><p>'+esc(e.place)+'</p><p class="meta">'+esc([accounts[e.linked],e.calendar].filter(Boolean).join(' · '))+'</p>');break}
  case 'quit':run(quitFolio());break
  default:return false
  }

@@ -23,13 +23,19 @@ async function test(line){
  await waitFor(()=>$('.welcome'))
  click('settings')
  const remote='<img src="https://other.invalid/private.png" onload="bad()">'
- const safe=w.markup(remote,{id:4})
+ // Automatic loading is opt-in.
+ assert(w.markup(remote,{id:4}).includes('Load external images'))
+ assert(!w.markup(remote,{id:4}).includes('src='))
+ const safe=w.markup(remote,null,true)
  assert(safe.includes('src="https://other.invalid/private.png"'))
  assert(safe.includes('referrerpolicy="no-referrer"')&&!safe.includes('onload='))
  assert(!w.markup('<img src="http://other.invalid/unsafe.png">',{id:4}).includes('src='))
  click('autoImages');await w.drain()
+ assert.equal((await post({opName:'state'})).settings.appearance.autoImages,true)
+ // Even when enabled, a message that was never opened stays blocked.
+ assert(!w.markup(remote,{id:4}).includes('src='))
+ click('autoImages');await w.drain()
  assert.equal((await post({opName:'state'})).settings.appearance.autoImages,false)
- assert(w.markup(remote,{id:4}).includes('Load external images'))
  click('manage')
  $('.modal [data-act="setup"]').click()
  $('#name').value='Private label'
@@ -136,8 +142,6 @@ async function test(line){
  assert(w.markup('<img src="https://other.invalid/private.png" onload="bad()">',{id:4}).includes('Load external images'))
  assert(!w.markup('<img src="https://other.invalid/private.png">',{id:4}).includes('src='))
  click('other');assert.equal($('#host').value,'');click('close')
- click('settings');click('autoImages');await w.drain();click('close')
- assert(w.markup(remote,{id:4}).includes('src='))
  click('compose')
  $('#body').innerHTML=w.sig(sample.replaceAll('><','>\n   <'))
  assert.equal(w.getComputedStyle($('#body table')).whiteSpace,'normal')
@@ -196,6 +200,35 @@ async function test(line){
  assert.equal(sel('nav [data-group=pins]').dataset.side,'starter:Unread invoices')
  assert.equal(sel('nav [data-group=mail]').dataset.side,'view:Drafts')
  assert(!sel('[data-side="saved:My contacts"]'))
+ // Folio selects the newest message by itself. Its images wait for the reader.
+ const picture='From: Shop <shop@example.test>\r\nMessage-ID: <NAME@example.test>\r\nSubject: NAME\r\nContent-Type: text/html\r\n\r\n<p>Hi</p><img src="https://other.invalid/NAME.png">'
+ for(const name of ['Offer','Coupon'])await post({opName:'import',data:Buffer.from(picture.replaceAll('NAME',name)).toString('base64')})
+ const view=async run=>{
+  const v=new JSDOM(fs.readFileSync(path.join(app,'index.html'),'utf8'),{url:url+'/#'+key,runScripts:'outside-only'})
+  v.window.fetch=w.fetch;v.window.HTMLElement.prototype.scrollIntoView=()=>{}
+  const q=s=>v.window.document.querySelector(s),press=a=>{const el=q('[data-act="'+a+'"]');assert(el,a);el.click()}
+  try{
+   v.window.eval(ui)
+   await waitFor(()=>q('main .showImages'))
+   await run(q,press);await v.window.drain()
+  }finally{v.window.close()}
+ }
+ const selected=q=>q('.entry.chosen').dataset.act
+ await view(async(q,press)=>{
+  assert(!q('main .rich img'))
+  press(selected(q));assert(!q('main .rich img'))
+  press('settings');press('autoImages');press('close')
+ })
+ await view(async(q,press)=>{
+  assert.equal(q('h1').textContent,'Coupon');assert(!q('main .rich img'))
+  press(selected(q))
+  assert.equal(q('main .rich img').src,'https://other.invalid/Coupon.png');assert(!q('main .showImages'))
+  // Archiving selects the next message without opening it.
+  press('archive');await waitFor(()=>q('h1').textContent==='Offer')
+  await waitFor(()=>q('main .showImages'));assert(!q('main .rich img'))
+  press('archive')
+ })
+ await post({opName:'settings',...(await post({opName:'state'})).settings,appearance:{autoImages:false}})
  for(const addr of ['one','two']){
   const msg='From: Ada Vale <'+addr+'@example.nl>\r\nTo: me@demo.test\r\nSubject: Contact '+addr+'\r\n\r\nNote'
   await post({opName:'import',data:Buffer.from(msg).toString('base64')})

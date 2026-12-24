@@ -19,7 +19,7 @@ Folio is a Windows email client with a local SQLite mailbox and optional AI assi
 
 **Settings → Accounts** separates your private account label from the optional **From name** sent to recipients. Leaving From name blank sends just the address. Use **Back** to return to the parent settings page.
 
-External HTTPS images load automatically in the reader. Image requests can reveal when you open mail. Turn off **Load external images automatically** in Settings to choose per message.
+External HTTPS images stay blocked until you choose **Load external images** in a message, because image requests can reveal when you open mail. Turn on **Load external images automatically** in Settings to load them whenever you open a message.
 
 - Connect IMAP accounts, send over SMTP, import EML files and search cached mail.
 - Opt in to two-way sync for flags, read state and folder moves. Server draft copies have a separate switch.

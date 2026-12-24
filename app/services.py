@@ -1,5 +1,4 @@
-from datetime import date,datetime,timedelta,timezone
-from zoneinfo import ZoneInfo
+from datetime import date,datetime,timedelta,time as time_of_day
 from urllib.parse import urlsplit
 from http.client import HTTPSConnection, HTTPConnection
 from xml.etree import ElementTree
@@ -9,22 +8,34 @@ from engine import check,encoded,decoded,protect,Problem,MIB,tls,dumps
 def dates(year,month):
     start=date(year,month,1)
     return start,(start+timedelta(days=32)).replace(day=1)
-def expand(source,start,end):
+def expand(source,start,end,zone=None):
+    """List events once per day they cover. Times use the computer's zone unless given."""
     import icalendar,recurring_ical_events
     # Guard against frequency explosions in external calendars.
     check(not re.search(r'FREQ=(SECONDLY|MINUTELY)',source.upper()),'Sub-hour recurrences are not supported.')
-    zone=ZoneInfo('Europe/Rome')
+    day=timedelta(days=1)
+    def local(when):
+        return when.astimezone(zone) if isinstance(when,datetime) and when.tzinfo else when
     cal=icalendar.Calendar.from_ical(source)
     result=[]
-    for event in recurring_ical_events.of(cal).between(start,end):
-        when=event.decoded('dtstart')
-        if isinstance(when,datetime):
-            if when.tzinfo: when=when.astimezone(zone)
-            day=when.date()
-            clock=when.strftime('%H:%M')
-        else: day,clock=when,''
-        if start<=day<end:
-            result.append(dict(date=day.isoformat(),time=clock,title=str(event.get('summary','Event'))[:300],place=str(event.get('location',''))[:300]))
+    # Look one day either side. An event can fall in another month once converted to local time.
+    for event in recurring_ical_events.of(cal).between(start-day,end+day):
+        begins=local(event.decoded('dtstart'))
+        ends=local(event.decoded('dtend',begins))
+        timed=isinstance(begins,datetime)
+        first=begins.date() if timed else begins
+        if isinstance(ends,datetime):
+            last=ends.date()
+            # An event that ends at midnight does not use the following day.
+            if ends.time()==time_of_day.min: last-=day
+        else: last=ends-day
+        last=max(first,last)
+        info=dict(title=str(event.get('summary','Event'))[:300],place=str(event.get('location',''))[:300])
+        if last>first: info.update(first=first.isoformat(),last=last.isoformat())
+        current=max(first,start)
+        while current<=last and current<end:
+            result.append(dict(info,date=current.isoformat(),time=begins.strftime('%H:%M') if timed and current==first else ''))
+            current+=day
     return result
 def cal_read(url,user,pw,year,month):
     u=urlsplit(url)

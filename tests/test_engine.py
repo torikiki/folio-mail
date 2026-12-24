@@ -5,6 +5,8 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'app'))
 import folio,engine,services
 from engine import *
 import http.client
+from datetime import datetime,timezone
+from zoneinfo import ZoneInfo
 
 msg=b'From: Test <person@example.test>\r\nTo: sam@example.test\r\nSubject: =?utf-8?Q?Caff=C3=A8?=\r\nMessage-ID: <aa@foo>\r\nDate: Fri, 18 Dec 2026 10:00:00 +0100\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<html><head><style>.bad{width:7px}</style></head><body><p>Hi Sam!</p><script>hidden</script></body></html>'
 cal='BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:abc\r\nDTSTART:20261221T100000Z\r\nDTEND:20261221T110000Z\r\nRRULE:FREQ=DAILY;COUNT=3\r\nSUMMARY:Session\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n'
@@ -57,9 +59,53 @@ class Local(unittest.TestCase):
         for value in ('A\r\nBcc: other@example.test','A\x00B','x'*161):
             with self.assertRaises(Problem):build(dict(a,fromName=value),p,[])
     def test_calendar(self):
-        events=services.expand(cal,*services.dates(2026,12))
+        events=services.expand(cal,*services.dates(2026,12),ZoneInfo('Europe/Rome'))
         self.assertEqual(len(events),3)
         self.assertEqual(events[0]['time'],'11:00')
+        self.assertEqual(services.expand(cal,*services.dates(2026,12),ZoneInfo('America/New_York'))[0]['time'],'05:00')
+        # Without a zone, use the one set on this computer.
+        local=datetime(2026,12,21,10,tzinfo=timezone.utc).astimezone().strftime('%H:%M')
+        self.assertEqual(services.expand(cal,*services.dates(2026,12))[0]['time'],local)
+    def test_calendar_spans(self):
+        rome=ZoneInfo('Europe/Rome')
+        def days(month,*lines,zone=rome):
+            source='\r\n'.join(['BEGIN:VCALENDAR','VERSION:2.0','BEGIN:VEVENT','UID:span',*lines,'SUMMARY:Trip','END:VEVENT','END:VCALENDAR',''])
+            return [(e['date'],e['time']) for e in services.expand(source,*services.dates(2026,month),zone)]
+        trip=('DTSTART;VALUE=DATE:20260629','DTEND;VALUE=DATE:20260704')
+        self.assertEqual(days(6,*trip),[('2026-06-29',''),('2026-06-30','')])
+        self.assertEqual(days(7,*trip),[('2026-07-01',''),('2026-07-02',''),('2026-07-03','')])
+        self.assertEqual(days(8,*trip),[])
+        self.assertEqual(days(6,'DTSTART;VALUE=DATE:20260610'),[('2026-06-10','')])
+        self.assertEqual(days(6,'DTSTART:20260610T200000Z','DURATION:PT3H'),[('2026-06-10','22:00'),('2026-06-11','')])
+        # Ending exactly at midnight does not use the next day.
+        self.assertEqual(days(6,'DTSTART:20260610T200000Z','DTEND:20260610T220000Z'),[('2026-06-10','22:00')])
+        self.assertEqual(days(6,'DTSTART:20260610T220000Z','DTEND:20260610T220000Z'),[('2026-06-11','00:00')])
+        # Local time can move an event into another month.
+        late=('DTSTART:20260630T223000Z','DTEND:20260630T233000Z')
+        self.assertEqual((days(6,*late),days(7,*late)),([],[('2026-07-01','00:30')]))
+        self.assertEqual(days(6,*late,zone=ZoneInfo('America/New_York')),[('2026-06-30','18:30')])
+    def test_imap_errors(self):
+        class Server:
+            capabilities=[]
+            def __init__(self,*args,**kwargs): pass
+            def login(self,*args):
+                if failure: raise failure
+            def logout(self): pass
+        def connect(command=None):
+            try:
+                with imap(dict(host='local.invalid',port=993,user='test'),'fake'):
+                    if command: raise command
+            except Exception as e: return err(e)
+        with patch.object(engine.imaplib,'IMAP4_SSL',Server):
+            failure=imaplib.IMAP4.error('LOGIN failed')
+            self.assertIn('Check the username, password',connect())
+            failure=imaplib.IMAP4.abort('closed')
+            self.assertIn('interrupted',connect())
+            failure=None
+            text=connect(imaplib.IMAP4.error('FETCH command error: BAD'))
+            self.assertIn('declined a request',text)
+            self.assertNotIn('password',text)
+        self.assertIn('Check the username, password',err(smtplib.SMTPAuthenticationError(535,b'no')))
     def test_auth(self):
         web=folio.create(Path(self.temp.name))
         thread=threading.Thread(target=web.serve_forever,daemon=True);thread.start()

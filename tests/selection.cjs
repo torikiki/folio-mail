@@ -12,7 +12,7 @@ const env={location:{hash:''},sessionStorage:{getItem(){}},innerWidth:1350,inner
  confirm:()=>true,setTimeout(){},clearTimeout(){},console}
 const ui=fs.readFileSync(path.join(__dirname,'../app/ui.js'),'utf8')
 vm.runInNewContext(ui.slice(0,ui.lastIndexOf('start().catch('))+`
- globalThis.test={hydrate,render,action,ids:()=>Array.from(picked),getSel:()=>sel,drain:()=>pending}
+ globalThis.test={hydrate,render,action,replyAllCc,ids:()=>Array.from(picked),getSel:()=>sel,drain:()=>pending}
 })()`,env)
 const t=env.test, ids=()=>Array.from(t.ids()).sort((a,b)=>a-b)
 function click(act,mods={}){
@@ -70,5 +70,10 @@ function setup(grouped=false){
  click('bundle:3');click('bundle:3');checkThread(null,3)
  click('bundle:1');click('read:5');checkThread(null,5)
  click('bundle:3');click('view:Trash');click('view:Inbox');checkThread(null,1)
+ // Reply all removes exact addresses only, never longer ones that contain them.
+ const cc=(recipients,cc,to)=>t.replyAllCc({recipients,cc},['','Max@x.test'],to)
+ assert.equal(cc('max@x.test, climax@x.test, joe@x.test','','boss@x.test'),'climax@x.test, joe@x.test')
+ assert.equal(cc('Max <max@x.test>, "Vale, Ada" <ada@x.test>','Bob <bob@x.test>, ADA@x.test','"Bob" <bob@x.test>'),'"Vale, Ada" <ada@x.test>')
+ assert.equal(cc('max@x.test','','boss@x.test'),'')
  console.log('Selection handlers passed')
 })().catch(err=>{console.error(err);process.exitCode=1})

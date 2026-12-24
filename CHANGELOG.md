@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Block external images by default. With automatic loading on, images now wait until you
+  open a message. Mail that Folio selects by itself no longer contacts the sender.
+- Keep every recipient in Reply all, including addresses that contain your own.
+- Show multi-day calendar events on each day, and use the computer's time zone.
+- Ask for a password check only when sign-in fails, not after other IMAP errors.
+
 ## Folio 0.14.0 · 24 December 2026
 
 - Adopt the Folio Source-Available License for original project code and documentation.
