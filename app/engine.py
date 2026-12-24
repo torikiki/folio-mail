@@ -22,6 +22,7 @@ def dumps(x):
     return json.dumps(x, ensure_ascii=True, separators=(',',':'))
 def tls():
     return ssl.create_default_context()
+REJECTED='Account rejected. Check the username, password, IMAP access and app-password requirements.'
 def err(e):
     if isinstance(e,Problem): return str(e)
     if isinstance(e,ssl.SSLCertVerificationError): return 'TLS certificate check failed. Verify the server name and certificate.'
@@ -33,7 +34,9 @@ def err(e):
     if isinstance(e,ConnectionError): return 'The connection was interrupted.'
     if isinstance(e,imaplib.IMAP4.readonly): return 'The server switched this folder to read-only mode.'
     if isinstance(e,imaplib.IMAP4.abort): return 'IMAP connection interrupted. Retry sync.'
-    if isinstance(e,(imaplib.IMAP4.error,smtplib.SMTPAuthenticationError)): return 'Account rejected. Check the username, password, IMAP access and app-password requirements.'
+    if isinstance(e,smtplib.SMTPAuthenticationError): return REJECTED
+    # Sign-in failures are reported by imap(). Anything else is a refused command.
+    if isinstance(e,imaplib.IMAP4.error): return 'The mail server declined a request. Sync again. If this continues, check the folder in webmail.'
     if isinstance(e,smtplib.SMTPException): return 'SMTP error. Check recipients and server settings. Verify delivery before retrying.'
     if isinstance(e,OSError):
         code=getattr(e,'winerror',None) or e.errno
@@ -386,8 +389,11 @@ def imap(a,pw):
         cl=imaplib.IMAP4_SSL(a['host'],a['port'],ssl_context=tls(),timeout=30)
     try:
         # LOGIN takes a quoted user name, imaplib quotes the password.
-        if pw.isascii(): cl.login(quote(a['user']),pw)
-        else: cl.authenticate('PLAIN',lambda _:('\0'+a['user']+'\0'+pw).encode())
+        try:
+            if pw.isascii(): cl.login(quote(a['user']),pw)
+            else: cl.authenticate('PLAIN',lambda _:('\0'+a['user']+'\0'+pw).encode())
+        except imaplib.IMAP4.abort: raise
+        except imaplib.IMAP4.error as e: raise Problem(REJECTED) from e
         yield cl
     finally:
         try:

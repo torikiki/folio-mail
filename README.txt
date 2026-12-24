@@ -25,9 +25,10 @@ your address. Existing labels stay private.
 Settings pages have a Back button in the header. Use it to return to
 the parent page. Save any edits you want to keep before going back.
 
-Folio loads external HTTPS images automatically in the reader. These
-requests can reveal when you open mail. In Settings, turn off Load
-external images automatically to choose per message instead.
+Folio blocks external HTTPS images until you choose Load external images
+in a message. These requests can reveal when you open mail. In Settings,
+turn on Load external images automatically to load them whenever you
+open a message.
 
 Desktop controls
 
