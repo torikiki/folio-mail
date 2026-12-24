@@ -21,11 +21,33 @@ async function test(line){
  try{
  w.eval(ui)
  await waitFor(()=>$('.welcome'))
- click('settings');click('ai')
+ click('settings')
+ const remote='<img src="https://other.invalid/private.png" onload="bad()">'
+ const safe=w.markup(remote,{id:4})
+ assert(safe.includes('src="https://other.invalid/private.png"'))
+ assert(safe.includes('referrerpolicy="no-referrer"')&&!safe.includes('onload='))
+ assert(!w.markup('<img src="http://other.invalid/unsafe.png">',{id:4}).includes('src='))
+ click('autoImages');await w.drain()
+ assert.equal((await post({opName:'state'})).settings.appearance.autoImages,false)
+ assert(w.markup(remote,{id:4}).includes('Load external images'))
+ click('manage')
+ $('.modal [data-act="setup"]').click()
+ $('#name').value='Private label'
+ $('#fromName').value='Studio Nord'
+ $('#address').value='mail@example.test'
+ $('#address').dispatchEvent(new w.Event('input'))
+ assert.equal($('#fromPreview').textContent,'Studio Nord <mail@example.test>')
+ click('settingsBack:manage');assert.equal($('.modal h2').textContent,'Accounts')
+ click('settingsBack:settings');assert.equal($('.modal h2').textContent,'Settings')
+ click('ai');click('settingsBack:settings');assert.equal($('.modal h2').textContent,'Settings')
+ click('ai')
  $('#model').value='qwen3.5:9b'
  $('#aiMemory').value='eco';click('aimodel');await w.drain()
  assert.equal((await post({opName:'state'})).settings.aiMemory,'eco')
- click('settings');click('ai');click('aioff');await w.drain()
+ assert.equal($('.modal h2').textContent,'Settings')
+ click('ai');click('aioff');await w.drain()
+ assert.equal($('.modal h2').textContent,'Settings')
+ click('close')
  assert.equal((await post({opName:'state'})).settings.model,'')
  // Persisted sidebar controls use the real menu and the same SQLite profile.
  function context(key,command){
@@ -83,6 +105,7 @@ async function test(line){
  click('settings');click('portable')
  const transfer=await post({opName:'exportSettings'})
  assert.equal(transfer.format,'Folio settings')
+ assert.equal(transfer.settings.appearance.autoImages,false)
  transfer.settings.appearance.density='Dense'
  const picker=$('#transferFile')
  Object.defineProperty(picker,'files',{value:[{size:512,text:async()=>JSON.stringify(transfer)}]})
@@ -113,6 +136,8 @@ async function test(line){
  assert(w.markup('<img src="https://other.invalid/private.png" onload="bad()">',{id:4}).includes('Load external images'))
  assert(!w.markup('<img src="https://other.invalid/private.png">',{id:4}).includes('src='))
  click('other');assert.equal($('#host').value,'');click('close')
+ click('settings');click('autoImages');await w.drain();click('close')
+ assert(w.markup(remote,{id:4}).includes('src='))
  click('compose')
  $('#body').innerHTML=w.sig(sample.replaceAll('><','>\n   <'))
  assert.equal(w.getComputedStyle($('#body table')).whiteSpace,'normal')

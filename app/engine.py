@@ -3,6 +3,7 @@ import socket, errno, base64, ctypes, email, hashlib, html, imaplib, json, os, r
 from contextlib import contextmanager, closing
 from email import policy, utils
 from email.message import EmailMessage
+from email.headerregistry import Address
 from email.parser import BytesParser
 from html.parser import HTMLParser
 from pathlib import Path
@@ -394,6 +395,11 @@ def imap(a,pw):
         except Exception:
             try: cl.shutdown()
             except Exception:pass
+def sender_name(value):
+    check(isinstance(value,str) and len(value)<=160 and not re.search(r'[\x00-\x1f\x7f]',value),
+          'Use a single line of up to 160 characters for the From name.')
+    return value.strip()
+
 def register(store,p):
     idx=int(p.get('id',0))
     address=p['address'].strip()
@@ -410,6 +416,7 @@ def register(store,p):
         old=store.account(idx)
         check(all(old.get(k)==a[k] for k in ('address','host','port','user')),'Add a separate account to change the server or login.')
         check(old.get('smtp')==a['smtp'] or p.get('password') or not a['smtp'],'Re-enter the password for a new SMTP server.')
+    a['fromName']=sender_name(p.get('fromName',old.get('fromName','') if idx else ''))
     pw=p.get('password') or (store.password(idx) if idx else '')
     check(pw and not re.search(r'[\r\n\x00]',pw),'Enter a password or app password.')
     with imap(a,pw) as cl: a['boxes']=list_boxes(cl)
@@ -838,7 +845,9 @@ def build(a,p,files,as_draft=False):
     targets=[] if as_draft else list(dict.fromkeys(addrlist(p['to'])+addrlist(p['cc'])+addrlist(p['bcc'])))
     check(as_draft or targets and p['to'].strip(),'Enter at least one recipient in To.')
     msg=EmailMessage(policy=policy.SMTP)
-    msg['From']=a['address']
+    # The account label is private. The SMTP envelope always uses the bare mailbox.
+    name=sender_name(a.get('fromName',''))
+    msg['From']=Address(display_name=name,addr_spec=a['address']) if name else a['address']
     msg['To']=p['to']
     if p['cc']: msg['Cc']=p['cc']
     msg['Subject']=p['title']

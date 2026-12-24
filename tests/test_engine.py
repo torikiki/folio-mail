@@ -43,6 +43,19 @@ class Local(unittest.TestCase):
         self.assertEqual(data['refs'],['<aa@foo>'])
         with self.assertRaises(Problem): deliver(self.s,p)
         with self.assertRaises(Problem): addrlist('a@x\nBcc: other@y')
+    def test_sender_identity(self):
+        a=dict(name='Internal label',address='me@example.test')
+        p=draftdata()
+        self.assertEqual(str(build(a,p,[])[0]['From']),a['address'])
+        a['fromName']='Renée, Studio "Nord"'
+        for draft_mode in (True,False):
+            raw=build(a,p,[],as_draft=draft_mode)[0].as_bytes()
+            sender=BytesParser(policy=policy.default).parsebytes(raw)['From'].addresses
+            self.assertEqual(len(sender),1)
+            self.assertEqual((sender[0].display_name,sender[0].addr_spec),(a['fromName'],a['address']))
+            self.assertNotIn(b'Internal label',raw)
+        for value in ('A\r\nBcc: other@example.test','A\x00B','x'*161):
+            with self.assertRaises(Problem):build(dict(a,fromName=value),p,[])
     def test_calendar(self):
         events=services.expand(cal,*services.dates(2026,12))
         self.assertEqual(len(events),3)
@@ -170,7 +183,11 @@ class MailServer(unittest.TestCase):
             store=Store(t+'/db')
             try:
                 with patch.object(engine.imaplib,'IMAP4',I),patch.object(engine.smtplib,'SMTP_SSL',S),patch.object(engine,'tls',return_value=client):
-                    i=register(store,dict(address='sam@example.test',host='localhost',port=143,smtp='localhost',smtpPort=465,password='demo-only'))
+                    i=register(store,dict(name='Work label',fromName='Studio Roma',address='sam@example.test',host='localhost',port=143,smtp='localhost',smtpPort=465,password='demo-only'))
+                    self.assertEqual(store.account(i)['name'],'Work label')
+                    self.assertEqual(store.account(i)['fromName'],'Studio Roma')
+                    bundle=folio.export_settings(store)
+                    self.assertEqual(bundle['accounts'][0]['fromName'],'Studio Roma')
                     self.assertFalse(outgoing.sent)
                     self.assertNotIn('demo-only',dumps(store.snapshot()))
                     self.assertEqual(store.account(i)['boxes'][1]['role'],'Sent')
@@ -192,6 +209,8 @@ class MailServer(unittest.TestCase):
                     self.assertFalse(any(x.startswith((b'SELECT',b'UID STORE',b'EXPUNGE',b'CLOSE')) for x in incoming.events))
                     p=draftdata(i);draft(store,p);deliver(store,p)
                     self.assertEqual(len(outgoing.sent),1)
+                    self.assertIn(b'From: Studio Roma <sam@example.test>',outgoing.sent[0])
+                    self.assertNotIn(b'Work label',outgoing.sent[0])
                     self.assertNotIn(b'b@example.test',outgoing.sent[0])
                     self.assertEqual(store.snapshot()['messages'][0]['folder'],'Sent')
                     with self.assertRaises(Problem): deliver(store,p)

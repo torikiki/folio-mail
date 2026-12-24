@@ -37,7 +37,7 @@ const folders={Inbox:'Inbox',Drafts:'FilePenLine',Sent:'Send',Snoozed:'Clock3',A
 const views={Unread:'Mail','Needs attention':'Sparkles','Waiting for reply':'Hourglass',Flagged:'Flag',People:'Users',Newsletters:'Newspaper',Attachments:'Paperclip'}
 const custom={},modes=['Mail','Calendar','Contacts']
 let folder='Inbox',mode=0,acct=0,sel=0,filter='All mail',reverse=false,visible=[],expanded=new Set(),brief=false,toastTimer,activeDraft=null,src=null,month=new Date().getMonth(),year=new Date().getFullYear()
-let preferences={theme:'Dark',density:'Compact',size:'Small',faces:true}
+let preferences={theme:'Dark',density:'Compact',size:'Small',faces:true,autoImages:true}
 
 function apply(){
  document.body.classList.toggle('light',preferences.theme==='Light')
@@ -93,7 +93,7 @@ function match(m,key,search=''){
   default:return m.label===key
  }
 }
-let treeNodes=[],openedGroups=new Set(),groups=new Map()
+let treeNodes=[],openGroup=null,groups=new Map()
 function folderTree(){
  treeNodes=[]
  let out=''
@@ -472,13 +472,16 @@ function list(reset){
   for(const m of mail)if(m.folder==='Sent')map.get(groupKey(m,false))?.items.push(m)
  }
  let rows=Array.from(map.values())
+ // Keep child messages available to a range selection, even across a thread boundary.
+ const openRow=map.get(openGroup)
+ if(reset||!openRow||openRow.items.length<2||!openRow.items.some(m=>m.id===sel||picked.has(m.id)))openGroup=null
  for(const row of rows){
   if(row.items.length>1){
    row.items.sort((a,b)=>b.stamp-a.stamp||b.id-a.id)
    row.head=row.items[0]
    groups.set(row.head.id,row)
   }
-  row.open=openedGroups.has(row.key)
+  row.open=row.key===openGroup
   row.pin=row.items.some(x=>x.pin)
  }
  rows.sort((a,b)=>Number(b.pin)-Number(a.pin)||b.head.stamp-a.head.stamp||b.head.id-a.head.id)
@@ -572,33 +575,53 @@ function pop(el,items,title){
  menu.style.left=Math.max(8,Math.min(innerWidth-menu.offsetWidth-8,r.left))+'px'
  menu.style.top=Math.max(8,Math.min(innerHeight-menu.offsetHeight-8,r.bottom+4))+'px'
 }
-function modal(title,html,wide=false){
- src=document.activeElement;shade.innerHTML=`<section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="flex"><h2>${esc(title)}</h2>${grow}${btn('X','Close','close')}</div><hr>${html}</section>`
+// Rebuild the parent from current settings. Never retain password fields in a history stack.
+let settingsScroll=0
+function settingsPage(title,html,parent='settings',wide=false){
+ modal(title,html,wide,parent)
+}
+function modal(title,html,wide=false,parent=''){
+ const back=parent?'<button class="settingsBack" data-act="settingsBack:'+parent+'">'+icon('ArrowLeft')+'Back</button>':''
+ const previous=shade.querySelector('.modal')
+ if(previous?.classList.contains('settingsRoot'))settingsScroll=previous.scrollTop
+ if(!shade.innerHTML){src=document.activeElement;settingsScroll=0}
+ shade.innerHTML=`<section class="modal ${wide?'wide':''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="flex ${parent?'settingsHeader':''}">${back}<h2>${esc(title)}</h2>${grow}${btn('X','Close','close')}</div><hr>${html}</section>`
  shade.style.display='flex'
  shade.querySelector('input,textarea,[contenteditable]')?.focus()
 }
 function close(){reviewSession=null;shade.style.display='none';shade.innerHTML='';activeDraft=null;src?.focus?.();if(deferredReload){deferredReload=false;reload().catch(failure)}}
 async function reviewChanges(ticket,keep=false){
+ const origin=shade.firstElementChild
  if(keep&&!confirm('Keep the folder change only in Folio? This stops the pending move. It cannot undo any change already made on the server.'))return
  if(ticket&&!keep&&!confirm('Cancel this pending change and show the last known server state? If the server already applied it, the next sync will reflect that.'))return
  await pending
  const rows=await api(keep?'keepLocal':ticket?'cancelChange':'changes',{ticket})
  if(ticket)await reload()
  const label=r=>r.field==='folder'?(r.source?r.source+' → ':'')+pretty(r.value):r.field==='unread'?(r.value?'Mark unread':'Mark read'):r.field==='flag'?(r.value?'Flag':'Unflag'):'Sent · '+r.value
- modal('Pending sync',`<p class="tip">Queued message changes and Sent copies. Up to 100 of each are shown. Draft copies are tracked separately in Sync activity.</p>${rows.map(r=>`<div class="section">${esc(box(r.acct)?.name||'')} · ${esc(label(r))}</div><div class="flex"><span class="ell grow">${esc(r.title||'(No subject)')}</span>${r.ticket&&r.field==='folder'?button('Keep local','keepLocal:'+r.ticket):''}${r.ticket?button('Cancel change','cancelChange:'+r.ticket):''}</div>${r.attemptedTarget?'<p class="error">Check webmail for a possible copy in '+esc(r.attemptedTarget)+'. Further moves are paused for this message.</p>':''}`).join('')||'<p>No pending actions or Sent copies.</p>'}<hr>${button('Refresh','changes')}`)
+ if(origin!==shade.firstElementChild)return
+ settingsPage('Pending sync',`<p class="tip">Queued message changes and Sent copies. Up to 100 of each are shown. Draft copies are tracked separately in Sync activity.</p>${rows.map(r=>`<div class="section">${esc(box(r.acct)?.name||'')} · ${esc(label(r))}</div><div class="flex"><span class="ell grow">${esc(r.title||'(No subject)')}</span>${r.ticket&&r.field==='folder'?button('Keep local','keepLocal:'+r.ticket):''}${r.ticket?button('Cancel change','cancelChange:'+r.ticket):''}</div>${r.attemptedTarget?'<p class="error">Check webmail for a possible copy in '+esc(r.attemptedTarget)+'. Further moves are paused for this message.</p>':''}`).join('')||'<p>No pending actions or Sent copies.</p>'}<hr>${button('Refresh','changes')}`)
 }
 async function outbox(){
+ const origin=shade.firstElementChild
  const rows=await api('history')
- modal('Outbox & delivery history',`<p class="tip">Last submission per draft. Failed submissions stay in Drafts. Folio never resends automatically. SMTP acceptance does not guarantee delivery.</p>${rows.map(r=>`<div class="section">${esc(r.status)} · ${esc(new Date(r.stamp*1000).toLocaleString())}</div><b>${esc(r.title||'(No subject)')}</b><p class="meta">${esc(box(r.acct)?.address||'')} · ${esc(r.note)}</p>${r.draftId?button('View draft','open:'+r.draftId):''}`).join('')||'<p>No submissions yet.</p>'}<hr>${button('Refresh','outbox')}`)
+ if(origin!==shade.firstElementChild)return
+ settingsPage('Outbox & delivery history',`<p class="tip">Last submission per draft. Failed submissions stay in Drafts. Folio never resends automatically. SMTP acceptance does not guarantee delivery.</p>${rows.map(r=>`<div class="section">${esc(r.status)} · ${esc(new Date(r.stamp*1000).toLocaleString())}</div><b>${esc(r.title||'(No subject)')}</b><p class="meta">${esc(box(r.acct)?.address||'')} · ${esc(r.note)}</p>${r.draftId?button('View draft','open:'+r.draftId):''}`).join('')||'<p>No submissions yet.</p>'}<hr>${button('Refresh','outbox')}`)
 }
 async function backups(manual=false){
+ const origin=shade.firstElementChild
  if(manual&&$('#backupNow'))$('#backupNow').disabled=true
  const b=await api('backups',{manual})
- modal('Local backups',`<p class="tip">Full profile · two daily copies retained. Manual copies stay until you remove them. Backups contain private mail and account data. See README for recovery.</p><p style="overflow-wrap:anywhere">${esc(b.directory)}</p>${b.error?'<p class="error">'+esc(b.error)+'</p>':''}${b.copies.map(c=>'<p>'+esc(c.name)+' · '+bytes(c.size)+'</p>').join('')||'<p>No backups yet.</p>'}<div class="flex">${b.busy?'Backup in progress…':'<button id="backupNow" class="primary" data-act="backupNow">Back up now</button>'}${button('Refresh','backups')}</div>`)
+ if(origin!==shade.firstElementChild)return
+ settingsPage('Local backups',`<p class="tip">Full profile · two daily copies retained. Manual copies stay until you remove them. Backups contain private mail and account data. See README for recovery.</p><p style="overflow-wrap:anywhere">${esc(b.directory)}</p>${b.error?'<p class="error">'+esc(b.error)+'</p>':''}${b.copies.map(c=>'<p>'+esc(c.name)+' · '+bytes(c.size)+'</p>').join('')||'<p>No backups yet.</p>'}<div class="flex">${b.busy?'Backup in progress…':'<button id="backupNow" class="primary" data-act="backupNow">Back up now</button>'}${button('Refresh','backups')}</div>`)
 }
 function settings(){
  const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}">${v}</button>`).join('')
- modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div>${desktopMode?button('Desktop settings','desktop'):''}<div class="section">Theme</div><div class="flex">${choices('theme',['Dark','Light'])}</div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.13.0 · Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div>${desktopMode?button('Desktop settings','desktop'):''}<div class="section">Theme</div><div class="flex">${choices('theme',['Dark','Light'])}</div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button>
+ <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. Turn this off to load images one message at a time.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.14.0-dev · Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ const panel=shade.querySelector('.modal')
+ panel.classList.add('settingsRoot')
+ panel.scrollTop=settingsScroll
 }
 
 function extra(){
@@ -643,17 +666,19 @@ function action(a,el){
 
  case 'view':change(v);if(innerWidth<581)document.body.classList.add('mini');break
  case 'bundle':{
-  clearRange()
   const row=groups.get(+v)
   if(!row)break
-  if(openedGroups.has(row.key)){
-   openedGroups.delete(row.key)
-   if(row.items.some(x=>x.id===sel))sel=row.head.id
-   render()
-  }else{
-   openedGroups.add(row.key);sel=row.head.id;brief=false;render()
-   side.querySelector('.childMail.chosen')?.scrollIntoView({block:'nearest'})
+  // When the previous thread folds above the pointer, keep this header in place if possible.
+  const top=openGroup!==null&&openGroup!==row.key?el?.getBoundingClientRect?.().top:null
+  clearRange();expanded.clear();brief=false
+  openGroup=openGroup===row.key?null:row.key
+  sel=row.head.id
+  render()
+  if(top!=null){
+   const header=side.querySelector('[data-act="bundle:'+sel+'"]')
+   if(header)side.querySelector('.scroll').scrollTop+=header.getBoundingClientRect().top-top
   }
+  side.querySelector('.chosen')?.scrollIntoView({block:'nearest'})
   break
  }
  case 'read':read(+v);break
@@ -674,6 +699,7 @@ function action(a,el){
  case 'upload':$('#upload').click();break
 
 
+ case 'settingsBack':action(v,el);break
  case 'settings':settings();break
  case 'density':if(!v){pop(el,densities.map(x=>[x,'density:'+x,'Rows3',preferences.density===x]),'Display density');break}
  case 'theme':case 'size':case 'faces':if(k==='faces')preferences.faces=!preferences.faces;else preferences[k]=v;apply();persist();render();if(shade.innerHTML)settings();break
@@ -723,6 +749,77 @@ document.addEventListener('contextmenu',e=>{
 })
 
 
+// A click rebuilds the navigation and message list. Measure the old selection
+// first, then animate only the accent and the control that received the click.
+let trail=null
+function selectionPoint(el,mailRow){
+ if(!el)return null
+ const r=(mailRow?el:el.querySelector('.i,.dot')||el).getBoundingClientRect()
+ const bounds=el.closest('nav,.scroll,#modes').getBoundingClientRect()
+ const x=r.left+(mailRow?2:r.width/2),y=r.top+r.height/2
+ return r.width&&x>=bounds.left&&x<=bounds.right&&y>=bounds.top&&y<=bounds.bottom?{x,y}:null
+}
+function flowBetween(from,to,mailRow){
+ if(!from||!to)return
+ const dx=to.x-from.x,dy=to.y-from.y,d=Math.hypot(dx,dy)
+ if(d<5)return
+ const height=mailRow?4:12,stretch=Math.min(d+height,mailRow?86:100)
+ const drop=document.createElement('div')
+ drop.className='flowTrail'
+ drop.setAttribute('aria-hidden','true')
+ drop.style.cssText='left:'+from.x+'px;top:'+from.y+'px;height:'+height+'px;width:'+height+'px'
+ document.body.append(drop)
+ trail=drop
+ const frame=(offset,progress,length,thickness,opacity)=>({
+  offset,opacity,transform:'translate(-50%,-50%) rotate('+Math.atan2(dy,dx)+'rad) translateX('+(d*progress)+'px) scale('+(length/height)+','+thickness+')'
+ })
+ const motion=drop.animate([
+  frame(0,0,height,1,.28),frame(.36,.42,stretch,.65,.48),
+  frame(.69,.94,height*1.7,.84,.52),frame(.84,1,height*.92,1.15,.28),frame(1,1,height*1.5,1.5,0)
+ ],{duration:240+Math.min(96,d*.32),easing:'cubic-bezier(.27,.05,.22,1)'})
+ motion.onfinish=motion.oncancel=()=>{drop.remove();if(trail===drop)trail=null}
+}
+function clickFeedback(el,event){
+ const previous=trail
+ trail=null
+ if(!window.matchMedia||window.matchMedia('(prefers-reduced-motion: reduce)').matches||!el.animate){
+  previous?.remove()
+  return
+ }
+ const kind=el.dataset.act.split(':')[0],mailRow=kind==='read'||kind==='bundle'
+ const selector=mailRow?'aside .entry.chosen':kind==='view'?'nav .navrow.on':kind==='mode'?'#modes .on':null
+ const interrupted=previous?.getBoundingClientRect()
+ previous?.remove()
+ if(!selector)return
+ const from=interrupted&&previous.dataset.track===selector?
+  {x:interrupted.left+interrupted.width/2,y:interrupted.top+interrupted.height/2}:selectionPoint($(selector),mailRow)
+ const old=el.getBoundingClientRect()
+ const x=event.detail?event.clientX-old.left:old.width/2,y=event.detail?event.clientY-old.top:old.height/2
+ return ()=>{
+  const target=$(selector)
+  if(!target)return
+  const to=selectionPoint(target,mailRow)
+  if(!to)return
+  flowBetween(from,to,mailRow)
+  if(trail)trail.dataset.track=selector
+  const button=kind==='bundle'?side.querySelector('[data-act="bundle:'+sel+'"]'):target
+  if(!button)return
+  const ripple=document.createElement('i')
+  ripple.className='flowRipple'
+  ripple.setAttribute('aria-hidden','true')
+  ripple.style.left=x+'px';ripple.style.top=y+'px'
+  button.append(ripple)
+  const wave=ripple.animate([
+   {transform:'translate(-50%,-50%) scale(.06)',opacity:.32},
+   {transform:'translate(-50%,-50%) scale(1)',opacity:0}
+  ],{duration:340,easing:'cubic-bezier(.18,.6,.35,1)'})
+  wave.onfinish=wave.oncancel=()=>ripple.remove()
+  if(!mailRow)button.querySelector('.i,.dot')?.animate([
+   {transform:'scale(.84)'},{transform:'scale(1.09)',offset:.55},{transform:'scale(1)'}
+  ],{duration:260,easing:'ease-out'})
+ }
+}
+
 document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))menu.style.display='none'})
 document.addEventListener('click',e=>{
  const el=e.target.closest('[data-act]')
@@ -734,7 +831,11 @@ document.addEventListener('click',e=>{
   }
   if(menu.contains(el)&&menu.contextId&&menu.contextId!==sel){menu.style.display='none';return}
   if(!menu.contains(el))menu.contextId=null
-  const origin=menu.contains(el)?menu.anchor:el;menu.style.display='none';menu.anchor=origin;action(el.dataset.act,origin||el)}
+  const feedback=clickFeedback(el,e)
+  const origin=menu.contains(el)?menu.anchor:el;menu.style.display='none';menu.anchor=origin
+  action(el.dataset.act,origin||el)
+  feedback?.()
+ }
  else if(e.target===shade&&!activeDraft)close()
 })
 // Avoid launching a full-text scan for every word of an Ask Mail question.
@@ -965,13 +1066,15 @@ function decideReview(id,apply,el){
  card.textContent=apply?(item.add?'Added to your list':'Marked done'):'Skipped'
 }
 async function desktopSettings(p={}){
+ const origin=shade.firstElementChild
  const info=await api('desktop',p)
  const line=(label,key,on)=>'<button class="option" data-act="desktop:'+key+':'+Number(!on)+'">'+esc(label)+grow+icon(on?'Check':'Minus')+'</button>'
- modal('Desktop',`<p>Minimise or close the window to keep Folio in the system tray. Click the tray icon to reopen. Right-click it to quit.</p>
+ if(origin!==shade.firstElementChild)return
+ settingsPage('Desktop',`<p>Minimise or close the window to keep Folio in the system tray. Click the tray icon to reopen. Right-click it to quit.</p>
  ${info.test?'<p>Test profile · startup is unavailable.</p>':line('Start in the tray when I sign in to Windows','startup',info.startup)}
  ${line('Notify me of new inbox mail','notifications',info.notifications)}
  <p class="meta">Notifications show a message count only. Background sync runs for unlocked accounts. Turn startup off before moving the folder.</p>
- ${button('Back to settings','settings')}`)
+ `)
 }
 async function quitFolio(){
  if(activeDraft||saving){toast('Finish or close the draft before quitting.');return}
@@ -1141,7 +1244,7 @@ async function followSync(s,automatic){
   else toast('Sync incomplete · click Check sync for details')
  }else if(!automatic||s.added)toast(s.added?s.added+' new messages · '+duration(s.elapsed):'Up to date')
 }
-function showSync(){modal('Sync activity','<div id="syncDetails">'+syncInfo(syncState)+'</div>')}
+function showSync(){settingsPage('Sync activity','<div id="syncDetails">'+syncInfo(syncState)+'</div>')}
 async function syncAll(only=0,automatic=false){
  const targets=boxes.filter(b=>b.kind==='imap'&&b.unlocked&&(!only||b.id===only))
  if(!targets.length){if(!automatic)manage();return}
@@ -1178,10 +1281,10 @@ function restoreLayout(){
 }
 function transferSettings(){
  importData=null
- modal('Move settings',`<p>Take your Folio setup to another computer.</p>
+ settingsPage('Move settings',`<p>Take your Folio setup to another computer.</p>
  <div class="notice">Includes account addresses and servers, folder choices, signatures, views, labels, display settings, the local model name and eligible CalDAV connections.</div>
  <p class="tip">Passwords, messages, drafts, attachments and event data stay here. The JSON file is readable and may contain private addresses, calendar URLs and signature text. Keep it private.</p>
- <div class="flex formend">${button('Back','settings')}${grow}${button('Import…','loadSettings')}${button('Export settings','exportSettings',true)}</div><p id="feedback" class="tip"></p>`)
+ <div class="flex formend">${grow}${button('Import…','loadSettings')}${button('Export settings','exportSettings',true)}</div><p id="feedback" class="tip"></p>`)
 }
 async function exportSettings(){
  persist();await pending
@@ -1201,11 +1304,11 @@ $('#transferFile').onchange=async e=>{
   const data=JSON.parse((await file.text()).replace(/^\uFEFF/,''))
   const s=await api('previewSettings',{data})
   importData=data
-  modal('Review settings',`<p>${s.added} new mail accounts · ${s.existing} already here · ${s.calendars} new calendars</p>
+  settingsPage('Review settings',`<p>${s.added} new mail accounts · ${s.existing} already here · ${s.calendars} new calendars</p>
   ${s.addresses.map(a=>`<div class="option"><span class="ell">${esc(a.address)}<small>${esc(a.host)} ${a.smtp?' · '+esc(a.smtp):''}</small></span></div>`).join('')}
   <p>${s.views} custom views · ${s.labels} labels</p>
-  <p class="tip">The file updates appearance, layout, AI model and matching view or label settings. Existing account profiles, passwords and local messages remain unchanged. Review imported servers before entering any passwords.</p>
-  <div class="flex">${button('Cancel','portable')}${grow}${button('Import settings','applySettings',true)}</div><p id="feedback"></p>`)
+  <p class="tip">The file updates appearance, layout, AI model and matching view or label settings. Existing account profiles, passwords and local messages remain unchanged. Review imported servers before entering any passwords. ${data.settings?.appearance?.autoImages===true?'Automatic external images will be turned on.':''}</p>
+  <div class="flex">${button('Cancel','portable')}${grow}${button('Import settings','applySettings',true)}</div><p id="feedback"></p>`,'portable')
  }catch(e){failure(e instanceof SyntaxError?Error('Choose a valid Folio JSON settings file.'):e)}
 }
 async function applySettings(el){
@@ -1215,7 +1318,7 @@ async function applySettings(el){
   await pending
   const s=await api('importSettings',{data:importData})
   importData=null;await reload();restoreLayout();change('Inbox')
-  modal('Settings imported',`<p>Your layout and preferences are ready.</p>
+  settingsPage('Settings imported',`<p>Your layout and preferences are ready.</p>
   <p class="tip">${s.added?'Open each new account, verify its servers and enter your password. Choose Test &amp; save to start syncing.':''} ${s.calendars?'Open Calendars and reconnect each imported calendar.':''}</p>
   <div class="flex">${s.added?button('Accounts','manage',true):''}${s.calendars?button('Calendars','calendar'):''}${grow}${button('Done','close')}</div>`)
  }finally{el.disabled=false}
@@ -1228,14 +1331,20 @@ function prefillCalendar(idx){
 }
 
 function manage(){
- modal('Accounts',`${boxes.filter(b=>b.id!==1).map(b=>`<button class="option" data-act="setup:${b.id}">${icon('Mail')}<span class="ell">${esc(b.name)}<small>${esc(b.address)} · ${b.unlocked?(b.twoWay?'Two-way sync':'Read-only sync'):'Enter password'}</small></span>${grow}${icon('ChevronRight')}</button>`).join('')}<p class="tip">Creating or deleting folders changes the server. Enable two-way sync in each mailbox. Labels and snoozes stay local. Sending uses a separate confirmation.</p><div class="flex">${button('Add account','setup',true)}${button('Import .eml','import')}${grow}${button('Settings','settings')}</div>`)
+ settingsPage('Accounts',`${boxes.filter(b=>b.id!==1).map(b=>`<button class="option" data-act="setup:${b.id}">${icon('Mail')}<span class="ell">${esc(b.name)}<small>${esc(b.address)} · ${b.unlocked?(b.twoWay?'Two-way sync':'Read-only sync'):'Enter password'}</small></span>${grow}${icon('ChevronRight')}</button>`).join('')}<p class="tip">Creating or deleting folders changes the server. Enable two-way sync in each mailbox. Labels and snoozes stay local. Sending uses a separate confirmation.</p><div class="flex">${button('Add account','setup',true)}${button('Import .eml','import')}</div>`)
 }
-function setup(id){
+function fromLabel({fromName='',address}){
+ const name=fromName.trim()
+ return name&&address?name+' <'+address+'>':address||name
+}
+function setup(id,parent='manage'){
  const b=box(+id)||{},locked=b.id?'disabled':''
  const fields=(b.boxes||[]).map((f,i)=>f.id==='INBOX'?'':checkField(f.name,'folder'+i,b.selected.includes(f.id))).join('')
- modal(b.id?'Mailbox settings':'Connect account',`<div class="flex"><span class="meta">IMAP · Sync options</span>${grow}${b.id?'':button('Domino','domino')+button('Other','other')}</div>
- ${textField('Name','name',b.name??'','Display name')}
+ settingsPage(b.id?'Mailbox settings':'Connect account',`<div class="flex"><span class="meta">IMAP · Sync options</span>${grow}${b.id?'':button('Domino','domino')+button('Other','other')}</div>
+ ${textField('Account name','name',b.name??'','Only shown in Folio')}
+ ${textField('From name','fromName',b.fromName??'','Name recipients see (optional)','text','maxlength="160"')}
  ${textField('Email','address',b.address,'Your work email','email',locked)}
+ <p class="tip fromPreview">Recipients see <strong id="fromPreview" dir="auto"></strong></p>
  ${textField('Login','user',b.user,'Same as email','text',locked)}
  ${textField('Password','password','',b.unlocked?'Leave blank to keep':'Password or app password','password')}
  <div class="split">${textField('IMAP','host',b.host??'','','text',locked)}${textField('Port','port',b.port??993,'','number',locked)}</div>
@@ -1259,7 +1368,10 @@ function setup(id){
  <div id="signaturePreview" hidden></div>
  ${windows?checkField('Remember with Windows account protection','remember',b.remember):''}
  <p class="tip">Mail and attachments are cached locally without database encryption. Keep the password field private.</p>
- <div id="feedback" role="status"></div><div class="flex formend">${b.id?button('Remove','forget:'+b.id):''}${grow}${button('Cancel','manage')}${button('Test & save','connect:'+(b.id||0),true)}</div>`,true)
+ <div id="feedback" role="status"></div><div class="flex formend">${b.id?button('Remove','forget:'+b.id):''}${grow}${button('Cancel',parent)}${button('Test & save','connect:'+(b.id||0),true)}</div>`,parent,true)
+ const previewFrom=()=>{$('#fromPreview').textContent=fromLabel({fromName:$('#fromName').value,address:$('#address').value.trim()})||'your email address'}
+ $('#fromName').oninput=$('#address').oninput=previewFrom
+ previewFrom()
  const showDraftSetting=()=>{$('#draftSyncOptions').hidden=!$('#twoWay').checked}
  $('#twoWay').onchange=showDraftSetting;showDraftSetting()
  const depth=()=>$('#allMailTip').hidden=$('#limit').value!=='0'
@@ -1269,10 +1381,10 @@ function setup(id){
  for(const c of checks)c.onchange=()=>{if(!c.checked)all.checked=false}
  $('#signature').oninput=()=>{$('#signaturePreview').hidden=true;$('#placeholderNote').hidden=!/lorem ipsum|your name|your role|your company/i.test($('#signature').value)}
  $('#placeholderNote').hidden=!/lorem ipsum|your name|your role|your company/i.test($('#signature').value)
- $('#address')?.focus()
+ if(b.id)$('#name').focus();else $('#address').focus()
 }
 async function connect(id,el){
- const fields=['name','address','user','password','host','port','smtp','smtpPort','limit','signature']
+ const fields=['name','fromName','address','user','password','host','port','smtp','smtpPort','limit','signature']
  const p=Object.fromEntries(fields.map(k=>[k,$('#'+k).value]))
  p.twoWay=$('#twoWay').checked;p.syncDrafts=p.twoWay&&$('#syncDrafts').checked
  p.verifiedMoves=p.twoWay&&$('#verifiedMoves').checked
@@ -1286,8 +1398,11 @@ async function connect(id,el){
  const fb=$('#feedback');fb.className='tip';fb.textContent='Checking secure IMAP and optional SMTP login. No email will be sent.'
  try{
  const saved=await api('register',p),i=saved.id||saved
- if(fb.isConnected)close()
  await reload()
+ if(fb.isConnected){
+  const back=fb.closest('.modal').querySelector('.settingsBack')
+  if(back)back.click();else close()
+ }
  acct=i;change('Inbox')
  const b=box(i)
  if(saved.pending)toast('Write settings pending until the current upload finishes')
@@ -1322,6 +1437,7 @@ function as64(file){
 $('#eml').onchange=async e=>{
  const files=Array.from(e.target.files);e.target.value=''
  if(!files.length)return
+ if(shade.innerHTML)close()
  let n=0,fail=[]
  for(const file of files){
   try{
@@ -1386,7 +1502,8 @@ function formatted(s,source=null,own=false){
     src=source?.inline?.[key.toLowerCase()]||''
    }
    if(/^https:\/\//i.test(src)){
-    if(!own&&!loadedImages.has(source?.id)){blocked=true;return alt?'<span class="meta">'+alt+'</span>':''}
+    if(!own)attr+=' loading="lazy" decoding="async"'
+    if(!own&&!preferences.autoImages&&!loadedImages.has(source?.id)){blocked=true;return alt?'<span class="meta">'+alt+'</span>':''}
    }else if(!/^data:image\/(?:jpeg|png|gif|webp);base64,[a-z0-9+/=]+$/i.test(src))return alt
    return '<img src="'+esc(src)+'" alt="'+alt+'" referrerpolicy="no-referrer"'+attr+'>'
   }
@@ -1450,7 +1567,7 @@ function compose(kind='compose',contact,aiBody=''){
  const quote=fresh||edit?'':'<br><br><div>On '+esc(new Date(m.stamp*1000).toLocaleString('en-GB'))+', '+esc(m.address)+' wrote</div><blockquote>'+esc(m.body).replace(/\n/g,'<br>')+'</blockquote>'
  const body=edit?formatted(m.html||esc(m.body).replace(/\n/g,'<br>'),null,true):esc(aiBody).replace(/\n/g,'<br>')+'<br>'+sig+quote
  modal(edit?'Edit draft':fresh?'New message':fwd?'Forward':kind==='replyall'?'Reply all':'Reply',`
- <label><span>From</span><select id="from">${boxes.map(x=>`<option value="${x.id}" ${a.id===x.id?'selected':''}>${esc(x.address||'Local draft') }${x.smtp?'':' · Drafts only'}</option>`).join('')}</select></label>
+ <label><span>From</span><select id="from">${boxes.map(x=>`<option value="${x.id}" ${a.id===x.id?'selected':''}>${esc(fromLabel(x)||'Local draft') }${x.smtp?'':' · Drafts only'}</option>`).join('')}</select></label>
  ${textField('To','to',to,'Recipients separated by commas','text','list="contacts"')}<datalist id="contacts">${team.map(([n,addr])=>'<option value="'+esc(addr)+'">'+esc(n)+'</option>').join('')}</datalist>
  <details ${allCc||edit&&(m.cc||m.bcc)?'open':''}><summary class="meta">Cc and Bcc</summary>${textField('Cc','cc',edit?m.cc:allCc)}${textField('Bcc','bcc',edit?m.bcc:'')}</details>
  ${textField('Subject','title',title,'Subject')}
@@ -1535,7 +1652,7 @@ async function saveDraft(kind){
   if(kind==='send'){
    if(!payload.to||!box(payload.acct).smtp)throw Error('Choose an SMTP account and recipient.')
    if(!payload.files.length&&/\b(attach(ed|ment)?|allegat[ioa])\b/i.test(payload.body.split('wrote')[0])&&!confirm('This email mentions an attachment. Continue without a file?')){markDirty();return}
-   const review=['From  '+box(payload.acct).address,'To  '+payload.to,payload.cc?'Cc  '+payload.cc:'',payload.bcc?'Bcc  '+payload.bcc:'','Subject  '+payload.title,'Files  '+payload.files.length,...payload.files.map(x=>'  • '+x.name)].filter(Boolean).join('\n')
+   const review=['From  '+fromLabel(box(payload.acct)),'To  '+payload.to,payload.cc?'Cc  '+payload.cc:'',payload.bcc?'Bcc  '+payload.bcc:'','Subject  '+payload.title,'Files  '+payload.files.length,...payload.files.map(x=>'  • '+x.name)].filter(Boolean).join('\n')
    if(!confirm('Send this real email now?\n\n'+review)){markDirty();return}
   }
   const id=await api('draft',payload)
@@ -1679,7 +1796,7 @@ async function askOpen(id){
 
 
 function aiSettings(){
- modal('Local AI',`<p class="tip">Use a downloaded Ollama model to review follow-ups in either list. Suggestions require your approval. Optional. Leave the model empty to keep AI off. Folio uses Ollama on demand. Eco frees memory after each response and can slow the next request. Ask mail uses your question and up to eight matches and excerpts of linked replies per summary. Other AI buttons use the selected thread or draft. Attachments are excluded. Choose a locally hosted model.</p>${textField('Model','model',options.model||'','e.g. qwen3.5:9b')}<label>Memory use<select id="aiMemory"><option value="short">Standard · release after 30 seconds</option><option value="eco" ${options.aiMemory==='eco'?'selected':''}>Eco · release immediately</option><option value="warm" ${options.aiMemory==='warm'?'selected':''}>Keep ready for 5 minutes</option></select></label><div class="flex formend">${grow}${button('Back','settings')}${button('Turn off','aioff')}${button('Save','aimodel',true)}</div>`)
+ settingsPage('Local AI',`<p class="tip">Use a downloaded Ollama model to review follow-ups in either list. Suggestions require your approval. Optional. Leave the model empty to keep AI off. Folio uses Ollama on demand. Eco frees memory after each response and can slow the next request. Ask mail uses your question and up to eight matches and excerpts of linked replies per summary. Other AI buttons use the selected thread or draft. Attachments are excluded. Choose a locally hosted model.</p>${textField('Model','model',options.model||'','e.g. qwen3.5:9b')}<label>Memory use<select id="aiMemory"><option value="short">Standard · release after 30 seconds</option><option value="eco" ${options.aiMemory==='eco'?'selected':''}>Eco · release immediately</option><option value="warm" ${options.aiMemory==='warm'?'selected':''}>Keep ready for 5 minutes</option></select></label><div class="flex formend">${grow}${button('Turn off','aioff')}${button('Save','aimodel',true)}</div>`)
 }
 async function assistantTask(k,m,el){
  if(k==='summary'&&brief){brief=false;reader();return}
@@ -1742,10 +1859,12 @@ async function serverDecision(op,index,el){
  }finally{el.disabled=false}
 }
 async function calendars(data){
+ const origin=shade.firstElementChild
  data=data||await calReq('list')
  calendarServers=data.servers
  rememberedCalendars=data.calendars
- modal('Calendars',`<p class="tip">Read-only · Europe/Rome. Automatic refresh every five minutes. Folio finds your calendars automatically.</p>
+ if(origin!==shade.firstElementChild)return
+ settingsPage('Calendars',`<p class="tip">Read-only · Europe/Rome. Automatic refresh every five minutes. Folio finds your calendars automatically.</p>
  ${data.servers.map(serverRow).join('')}
  ${data.warnings.map(x=>'<p class="error">'+esc(x)+'</p>').join('')}
  ${data.calendars.map((c,i)=>`<div class="flex">${icon('CalendarDays')}${esc(c.name)}${grow}${c.linked?button(c.locked?'Unlock account':'Linked · '+accounts[c.linked],'setup:'+c.linked):(c.locked?button('Reconnect','prefillCal:'+i):'')+btn('Trash2','Remove from Folio','uncal:'+c.id)}</div>`).join('')}
@@ -1798,8 +1917,16 @@ function handleLive(k,v,el,m){
   }
   break
  case 'previewSig':previewSignature();break
+ case 'autoImages':{
+  preferences.autoImages=!preferences.autoImages
+  loadedImages.clear();persist()
+  el.setAttribute('aria-checked',String(preferences.autoImages))
+  el.lastElementChild.outerHTML=icon(preferences.autoImages?'Check':'Minus')
+  if(!mode)reader()
+  break
+ }
  case 'images':loadedImages.add(+v);reader();break
- case 'setup':setup(+v);break
+ case 'setup':setup(+v,$('#manualCal')?'calendar':'manage');break
  case 'changes':case 'cancelChange':case 'keepLocal':run(reviewChanges(v,k==='keepLocal'));break
  case 'outbox':run(outbox());break
  case 'backups':case 'backupNow':run(backups(k==='backupNow').catch(e=>{if($('#backupNow'))$('#backupNow').disabled=false;throw e}));break
@@ -1814,7 +1941,7 @@ function handleLive(k,v,el,m){
  break}
  case 'connect':run(connect(+v,el));break
  case 'forget':if(confirm('Remove this profile and delete its local mail, drafts and cached attachments? Server mail stays unchanged.'))run(api('forget',{id:+v}).then(async()=>{acct=0;close();await reload();change('Inbox')}));break
- case 'import':close();$('#eml').click();break
+ case 'import':$('#eml').click();break
  case 'sync':run(syncAll());break
  case 'jump':if(byID(v)){clearRange();sel=+v;brief=false;expanded.clear();render();side.querySelector('.scroll').scrollTop=0}break
  case 'syncInfo':showSync();break
@@ -1863,8 +1990,8 @@ function handleLive(k,v,el,m){
  case 'close':if(activeDraft)run(saveDraft(k));else close();break
  case 'remove':activeDraft.files.splice(+v,1);chips();markDirty();break
  case 'ai':aiSettings();break
- case 'aioff':options.model='';persist();close();toast('Local AI off');break
- case 'aimodel':options.aiMemory=$('#aiMemory').value;options.model=$('#model').value.trim();persist();close();break
+ case 'aioff':options.model='';persist();settings();toast('Local AI off');break
+ case 'aimodel':options.aiMemory=$('#aiMemory').value;options.model=$('#model').value.trim();persist();settings();break
  case 'summary':case 'suggest':case 'polish':if(k!=='polish'&&m.partial)toast('Download this message first.');else run(assistantTask(k,m,el));break
  case 'calendar':run(calendars());break
  case 'approve':case 'decline':case 'revoke':run(serverDecision(k,+v,el));break

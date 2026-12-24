@@ -48,5 +48,27 @@ function setup(grouped=false){
  setup(true);click('read:1');click('read:4',{shiftKey:true});assert.deepEqual(ids(),[1,2,4])
  click('bundle:2');click('read:4',{shiftKey:true});assert.deepEqual(ids(),[2,3,4])
  click('view:Trash');assert.deepEqual(ids(),[])
+ // Only the active conversation may be expanded. Preserve selection of its children.
+ t.hydrate({accounts:[{id:1,name:'Local',address:'me@test.local'}],
+  messages:['Design','Re: Design','Studio','Re: Studio','Dinner'].map((title,i)=>({
+   id:i+1,acct:1,folder:'Inbox',stamp:2000000000-i,title,body:'Body',files:[],name:'Chris',address:'chris@example.com'
+  }))})
+ click('view:Inbox')
+ const checkThread=(head,id)=>{
+  const html=node('aside').innerHTML
+  assert.equal((html.match(/aria-expanded="true"/g)||[]).length,head?1:0)
+  assert.equal((html.match(/childMail/g)||[]).length,head?2:0)
+  if(head)assert(html.includes('data-act="bundle:'+head+'" aria-expanded="true"'))
+  assert.equal(t.getSel(),id)
+  assert.equal((html.match(/aria-pressed="true"/g)||[]).length,1)
+ }
+ click('bundle:1');checkThread(1,1)
+ click('read:2');checkThread(1,2)
+ click('bundle:3');checkThread(3,3)
+ click('read:4');checkThread(3,4)
+ key('ArrowDown');checkThread(null,5)
+ click('bundle:3');click('bundle:3');checkThread(null,3)
+ click('bundle:1');click('read:5');checkThread(null,5)
+ click('bundle:3');click('view:Trash');click('view:Inbox');checkThread(null,1)
  console.log('Selection handlers passed')
 })().catch(err=>{console.error(err);process.exitCode=1})

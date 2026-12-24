@@ -1,7 +1,7 @@
 """Versioned, allow-listed Folio settings transfer. Never copy secrets or mail."""
 from urllib.parse import urlsplit
 import json,re,uuid
-from engine import check,dumps,validhost,addrlist,Problem
+from engine import check,dumps,validhost,addrlist,Problem,sender_name
 
 FORMAT='Folio settings'
 RESERVED={'Inbox','Drafts','Sent','Snoozed','Archive','Trash','Needs attention',
@@ -23,6 +23,7 @@ def values(a):
                   layout=dict(mini=layout.get('mini') is True,nav=integer(layout.get('nav',0),0,300),
                               list=integer(layout.get('list',0),0,640)),
                   labels={},custom={},model=string(a.get('model',''),120))
+    if 'autoImages' in prefs:settings['appearance']['autoImages']=prefs['autoImages'] is True
     if prefs.get('theme') in ('Light','Dark'):settings['appearance']['theme']=prefs['theme']
     used=set(RESERVED)
     for k in ['labels','custom']:
@@ -41,7 +42,7 @@ def profile(b):
     check(addrlist(address)==[address],'Invalid mailbox address.')
     smtp=validhost(string(b['smtp'])) if b.get('smtp') else ''
     check(not smtp or b['smtpPort'] in (465,587),'Unsupported SMTP port.')
-    a=dict(name=string(b['name'],2048),kind='imap',address=address,user=string(b['user']),
+    a=dict(name=string(b['name'],2048),fromName=sender_name(b.get('fromName','')),kind='imap',address=address,user=string(b['user']),
            host=validhost(string(b['host'])),port=integer(b['port'],1,65535),smtp=smtp,
            smtpPort=int(b['smtpPort']) if smtp else 0,signature=string(b.get('signature',''),50000,True),
            limit=0 if b.get('limit')==0 else integer(b['limit'],10,1000),allFolders=b.get('allFolders') is True,autoCal=b.get('autoCal',True) is True,boxes=[],selected=[])
@@ -83,6 +84,8 @@ def transfer(store,data,apply=False):
         old={r['k']:json.loads(r['v']) for r in c.execute("select k,v from config where k in ('cal','settings')")}
         have=old.get('settings',{})
         # Sidebar keys may include per-account folder IDs. Keep this machine's layout.
+        if 'autoImages' not in prefs['appearance'] and 'autoImages' in have.get('appearance',{}):
+            prefs['appearance']['autoImages']=have.get('appearance',{}).get('autoImages',True) is True
         if 'sidebar' in have:prefs['sidebar']=have['sidebar']
         prefs['smartQuestions']=have.get('smartQuestions',[])
         for k,other in [('labels','custom'),('custom','labels')]:

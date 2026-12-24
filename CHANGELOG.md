@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.14.0-dev · Unreleased
+
+- Set a private account label and an optional From name for each mailbox.
+  Preview the outgoing identity when editing the account, composing or confirming a send.
+- Use Back in Settings to return to the previous level.
+- Load external HTTPS images automatically with a switch for per-message approval.
+
+## Folio 0.13.1 · Windows desktop preview · 24 December 2026
+
+- A short ripple follows clicks in the sidebar, mode switcher and message list.
+  The accent moves between selections and respects reduced motion.
+- Selected messages have a brighter background in dark mode, a darker one
+  in light mode and a contrasting edge in both.
+- Opening a new conversation or selecting another email folds the previous
+  conversation. Messages in a multi-selection remain visible.
+
+
 ## Folio 0.13.0 · Windows desktop preview
 
 - Open Folio.exe in a Win32 window with WebView2 and an opt-in startup setting.

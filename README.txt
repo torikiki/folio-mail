@@ -1,4 +1,4 @@
-Folio 0.13.0 · Windows x64 desktop preview · 23 December 2026
+Folio 0.14.0-dev · Windows x64 desktop preview · 24 December 2026
 
 First launch
 
@@ -14,6 +14,20 @@ First launch
 4. Open Folio.exe for your existing profile. The cache and account settings
    stay in %LOCALAPPDATA%\Folio. The test profile uses Folio-Test instead.
    The app may resume syncing unlocked accounts and pending server actions.
+
+Account names and images
+
+In Settings > Accounts, choose a mailbox. Account name is the label in
+Folio. From name is the name sent with your email address. Check the
+preview, then choose Test & save. Leave From name blank to send just
+your address. Existing labels stay private.
+
+Settings pages have a Back button in the header. Use it to return to
+the parent page. Save any edits you want to keep before going back.
+
+Folio loads external HTTPS images automatically in the reader. These
+requests can reveal when you open mail. In Settings, turn off Load
+external images automatically to choose per message instead.
 
 Desktop controls
 
