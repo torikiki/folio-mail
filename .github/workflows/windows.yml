@@ -1,10 +1,34 @@
-name: Windows draft
-on: workflow_dispatch
+name: Windows portable release
+on:
+  push:
+    branches: [main, release/standalone-0.13.0-alpha.3]
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: folio-windows-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
+  source:
+    name: Clean source checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: python -m pip install -r requirements.txt
+      - run: npm ci --ignore-scripts
+      - run: python tests/check.py
   build:
-    if: github.ref == 'refs/heads/main'
+    name: Build, extract and smoke-test Windows x64
+    needs: source
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -21,13 +45,16 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: python tests/check.py
       - run: python tools/package_windows.py
+      - run: python tools/check_windows_package.py dist/Folio-0.13.0-Windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows-preview
           path: dist/Folio-0.13.0-Windows-x64.zip*
           if-no-files-found: error
-  draft:
-    needs: build
+  publish:
+    name: Publish verified 0.13.0 alpha.3 prerelease once
+    if: github.ref == 'refs/heads/main'
+    needs: [source, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -36,11 +63,16 @@ jobs:
         with:
           name: windows-preview
       - run: sha256sum --check Folio-0.13.0-Windows-x64.zip.sha256
-      - name: Create unpublished preview
+      - name: Publish verified preview (never replace an existing release)
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v0.13.0-alpha.3
         run: |
-          gh release create v0.13.0 Folio-0.13.0-Windows-x64.zip* \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --prerelease \
-            --title "Folio Mail 0.13.0 for Windows x64" \
-            --notes "Includes contact lookup, improved sync recovery and local dismissal of follow-ups. Extract the full ZIP and use Start Folio Test.cmd with fictional mail first. Back up your regular profile before upgrading. The desktop launcher requires WebView2. Browser mode remains available."
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release already exists; no change.'
+            exit 0
+          fi
+          gh release create "$RELEASE_TAG" Folio-0.13.0-Windows-x64.zip* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Folio Mail 0.13.0 standalone preview for Windows x64" \
+            --notes "Extract the full ZIP and use Folio.exe. Windows package and isolated test-profile startup verified by automated checks; not validated with a live mailbox. Microsoft Edge WebView2 Runtime is required. Back up your regular profile before upgrading."

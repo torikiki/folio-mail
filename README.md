@@ -10,7 +10,7 @@ Folio is a Windows email client with a local SQLite mailbox and optional AI assi
 
 ## Try it on Windows
 
-1. Check [Releases](https://github.com/torikiki/folio-mail/releases) for a Windows x64 ZIP. If there is no package yet, use the source instructions below.
+1. **[Download for Windows x64](https://github.com/torikiki/folio-mail/releases/tag/v0.13.0-alpha.3)** (portable preview). Check [Releases](https://github.com/torikiki/folio-mail/releases) for a Windows x64 ZIP. If there is no package yet, use the source instructions below.
 2. Extract the entire archive. Start **Start Folio Test.cmd** and check for **Folio TEST**. Import a fictional EML file. The test profile persists between sessions and can still access the network.
 3. Try **Ctrl+Shift+K** to find a contact in English or Italian. Select a follow-up and press **D** to dismiss it locally. Undo is available for eight seconds.
 4. Choose **Settings → Quit Folio** before switching versions. Back up your regular profile before using **Start Folio.cmd**. This desktop preview has not been validated with a live mailbox on Windows.

@@ -17,8 +17,8 @@ def fake_host():
     return module
 
 class Desktop(unittest.TestCase):
-    def test_windows_package(self):
-        for name in ('Folio.exe','native/WebView2Loader.dll','runtime/pythonw.exe'):
+    def test_tracked_windows_launcher(self):
+        for name in ('Folio.exe','native/WebView2Loader.dll'):
             data=(BASE/name).read_bytes()
             p=struct.unpack_from('<I',data,60)[0]
             self.assertEqual(data[p:p+6],b'PE\x00\x00\x64\x86')
@@ -30,9 +30,6 @@ class Desktop(unittest.TestCase):
             with patch.object(launch,'main') as entry:
                 exec(exe.read('__main__.py'),{})
                 entry.assert_called_once()
-        with zipfile.ZipFile(BASE/'runtime/python314.zip') as z:
-            self.assertIn('ctypes/wintypes.pyc',z.namelist())
-        self.assertIn('..\\app',(BASE/'runtime/python314._pth').read_text())
         self.assertIn(b'CreateCoreWebView2EnvironmentWithOptions',(BASE/'native/WebView2Loader.dll').read_bytes())
 
     def test_cli_profiles(self):
