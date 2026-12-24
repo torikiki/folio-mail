@@ -49,7 +49,7 @@ from https://developer.microsoft.com/microsoft-edge/webview2/ or use
 Start Folio Browser.cmd for your existing mail. Start Folio Browser Test.cmd
 opens the test profile in browser mode. Quit the active instance first.
 
-Follow-ups are manual
+Follow-ups
 
 Choose Needs attention on a received message or Track reply on a sent one.
 You can also right-click an email. Choose Mark done to clear it. In either
@@ -59,6 +59,13 @@ Automatic guesses from old versions disappear. Explicit choices and
 dismissals remain local. New mail never adds or removes a task by itself.
 Trashed, snoozed and draft messages stay out of these lists.
 
+Add a due date from the message header. The lists then show overdue items
+first. Mark done also clears the date. The desktop app sends one count-only
+notification a day from 9:00 for items due tomorrow, today or overdue and
+for suggestions to check. Folio must be open or in the tray. Turn it off
+under Settings > Desktop settings. Snoozed mail that returns to the inbox
+is announced with the new mail notifications.
+
 Optional AI review
 
 Set an installed local Ollama model under Settings > Local AI. An example
@@ -66,7 +73,17 @@ is qwen3.5:9b. In either follow-up list, choose Review with AI, then review
 recent mail or check tracked items. You can also right-click a single email.
 Folio uses the selected account scope and reviews up to eight conversations
 at a time, in sequence. Review next continues to older mail. Closing stops
-further checks after the current request. Nothing is scanned automatically.
+further checks after the current request. Mail that was already checked is
+left out unless you choose to check it again.
+
+Automatic suggestions are off by default. Turn on the background check in
+Settings > Local AI or in a follow-up list. Folio then reviews Inbox and
+Sent mail from the last seven days, one message at a time, while it is open
+or in the tray. It skips newsletters, automatic replies and muted mail,
+pauses during sync and while you use AI, and remembers what it checked.
+Suggestions wait in the follow-up lists. Correct the due date if needed,
+then add or skip. Tracked items are checked again when a newer message
+arrives in the conversation, and Folio may suggest marking them done.
 
 Folio asks Ollama on 127.0.0.1:11434 to consider the subject, participants,
 dates and up to 3,500 characters of the target plus excerpts of up to four
@@ -74,7 +91,8 @@ messages linked by reply headers. Attachments are excluded. Review requires
 a downloaded model with local metadata and structured output support.
 Review the quoted text and explanation before accepting a change. A quote
 match verifies the words only. Missing headers, partial sync and shortened
-text can affect the decision. Skip leaves the message unchanged. The model
+text can affect the decision. Skip leaves the message unchanged. A due
+date appears only when its words are in the message. The model
 cannot send mail, change folders or approve its own suggestions.
 
 Testing and limitations

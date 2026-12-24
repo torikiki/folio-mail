@@ -6,7 +6,8 @@
 2. `app/index.html` supplies styles, fonts and the application shell. `app/ui.js` reads the key, fetches state, renders the mailbox and handles user actions. The server checks host, origin and the session header on API calls.
 3. `app/engine.py` owns the SQLite store, message parsing, IMAP retrieval and SMTP submission. `app/fast.py` handles incremental state. `app/mail_sync.py` tracks server writes. `app/watcher.py` reports mailbox changes.
 4. `app/recovery.py` handles snapshots and delivery history. `app/transfer.py` imports and exports selected settings. Treat these exports as private.
-5. `app/services.py` provides CalDAV, calendar parsing and the local Ollama client. `app/smart.py` and `app/askmail.py` implement search and mail questions.
+5. `app/review.py` asks local Ollama about one conversation. `app/assistant.py` runs these reviews in the background when enabled. `app/duedates.py` reads English and Italian deadlines. `app/reminders.py` counts due items and wakes snoozed mail.
+6. `app/services.py` provides CalDAV, calendar parsing and the local Ollama client. `app/smart.py` and `app/askmail.py` implement search and mail questions.
 
 ### Contact lookup
 
@@ -25,7 +26,7 @@ npm ci --ignore-scripts
 .venv/bin/python tests/check.py
 ```
 
-The Python tests use temporary stores, local network fixtures and simulated servers. The five Node suites cover selection, attachments, sync controls, manual tracking and AI approval and DOM integration with a temporary Python backend. Running the desktop application is a separate manual check.
+The Python tests use temporary stores, local network fixtures and simulated servers. The five Node suites cover selection, attachments, sync controls, tracking, due dates and AI approval and DOM integration with a temporary Python backend. Running the desktop application is a separate manual check.
 
 ## Release checks
 
@@ -60,3 +61,10 @@ a task. Dismissed messages remain hidden. Historical waiting flags are
 ignored. Header references supply context for review. The review endpoint
 is read-only and accepts at most five message IDs from a single account.
 The same local update as a manual click is used only after explicit approval.
+
+The background worker is off by default and runs one review at a time. It
+writes only to the suggestion table, which also records what was checked,
+skipped or accepted. The due date is a local calendar day in the message
+state. A model date is kept only when the quoted deadline is in the message,
+and Folio's own reading of those words takes priority. Reminders contain
+counts, never message text.

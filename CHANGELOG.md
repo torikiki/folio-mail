@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Follow-ups can have a due date. Overdue items come first, and the desktop app sends one count-only reminder a day.
+- Optional background checks with a local Ollama model suggest follow-ups and due dates from new mail. They are off by default and change nothing without approval.
+- AI review remembers what it checked, and suggestions stay until you add or skip them.
+- Snoozed mail that returns to the inbox now triggers a notification.
 - Block external images by default. With automatic loading on, images now wait until you
   open a message. Mail that Folio selects by itself no longer contacts the sender.
 - Keep every recipient in Reply all, including addresses that contain your own.

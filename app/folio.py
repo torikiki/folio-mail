@@ -12,13 +12,27 @@ from transfer import export_settings,transfer
 
 import recovery
 def dispatch(store,op,p):
+    if op in ('ollama','askSearch','askSummary','reviewFollow'):
+        import assistant
+        with assistant.interactive(store): return handle(store,op,p)
+    return handle(store,op,p)
+
+def handle(store,op,p):
     if op in ('changes','cancelChange','keepLocal'):
         import mail_sync
         if op!='changes':mail_sync.cancel(store,p['ticket'],op=='keepLocal')
         return mail_sync.review(store)
     if op=='reviewFollow':
+        import assistant
         from review import review
-        return review(store,p)
+        result=review(store,p)
+        assistant.save(store,p['id'],p['ids'],result)
+        return result
+    if op=='assistant':
+        import assistant
+        if 'id' in p: assistant.decide(store,p['id'],p.get('accept'))
+        if p.get('retry') is True: store.ai_retry=True
+        return assistant.info(store)
     if op=='desktop':
         check(hasattr(store,'desktop_test'),'Open Folio.exe for desktop settings.')
         from desktop import option
@@ -161,6 +175,8 @@ def run(*, test_profile=False, desktop_mode=False, tray=False):
                 (data/'reopen').touch()
                 return
         srv=create(data, test_profile=test_profile)
+        import assistant
+        threading.Thread(target=assistant.loop,args=(srv.store,srv.stop),daemon=True,name='Follow-up suggestions').start()
         backup_check=time.monotonic()-3580
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         url='http://'+srv.addr+'/#'+srv.key

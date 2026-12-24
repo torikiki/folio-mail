@@ -88,6 +88,9 @@ def transfer(store,data,apply=False):
             prefs['appearance']['autoImages']=have.get('appearance',{}).get('autoImages',True) is True
         if 'sidebar' in have:prefs['sidebar']=have['sidebar']
         prefs['smartQuestions']=have.get('smartQuestions',[])
+        # Local AI habits belong to this computer.
+        for k in ('autoReview','aiMemory'):
+            if k in have:prefs[k]=have[k]
         for k,other in [('labels','custom'),('custom','labels')]:
             check(not set(prefs[k]).intersection(have.get(other,{})),'A view and label share the same name. Import cancelled.')
             prefs[k]={**have.get(k,{}),**prefs[k]}
