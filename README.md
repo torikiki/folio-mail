@@ -24,6 +24,7 @@ External HTTPS images stay blocked until you choose **Load external images** in 
 - Connect IMAP accounts, send over SMTP, import EML files and search cached mail.
 - Opt in to two-way sync for flags, read state and folder moves. Server draft copies have a separate switch.
 - Review pending changes, delivery history and local backups.
+- Track follow-ups with due dates and a daily reminder. Optional background checks with a local model suggest what to follow up. You approve every change.
 - Read CalDAV calendars and use optional local Ollama models for mail questions and writing assistance.
 
 ## Run from source

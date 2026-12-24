@@ -249,6 +249,14 @@ body.light{color-scheme:light;--a:#5045ab;--accent:83,70,181;--bg:#fff;--bar:#f8
 .reviewCard{margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bar);overflow-wrap:anywhere;line-height:1.55}
 .reviewCard blockquote{margin:10px 0;padding-left:12px;border-left:2px solid var(--a);color:var(--muted)}
 .reviewCard b{display:block;margin:6px 0}
+.followTools>.primary,.followTools>.secondary{margin-top:8px}
+.dueField{display:flex;align-items:center;gap:10px;margin:10px 0}.dueField input{width:auto}
+.dueTag,.dueBadge,.hintBadge{font-size:10.5px;font-weight:550;white-space:nowrap;flex-shrink:0;border-radius:4px;padding:1px 5px;background:var(--active);color:var(--text)}
+.hintBadge{color:var(--a)}
+.navrow :is(.count.dueBadge),.dueTag.now{background:#4a3a1f;color:#ffd58c}.dueTag.late{background:#55282c;color:#ffc0bd}
+.light :is(.count.dueBadge,.dueTag.now){background:#ffe9bf;color:#6b4300}.light .dueTag.late{background:#ffdcd9;color:#8c1d18}
+.dueButton{margin-left:6px;white-space:nowrap}.dueButton.late{color:#ff9c96}.dueButton.now{color:#ffd58c}
+.light .dueButton.late{color:#a3231d}.light .dueButton.now{color:#7a4c00}
 #reviewBox{overflow-wrap:anywhere}
 
 /* A solid selection stays visible after click feedback and across unread/hover states. */

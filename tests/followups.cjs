@@ -2,11 +2,17 @@
 const {JSDOM}=require('jsdom'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path')
 const source=file=>fs.readFileSync(path.join(__dirname,'../app',file),'utf8')
 const dom=new JSDOM(source('index.html'),{url:'http://localhost',runScripts:'outside-only'})
-const w=dom.window,errors=[],requests=[]
+const w=dom.window,errors=[],requests=[],decisions=[]
 w.addEventListener('error',e=>errors.push(String(e.error)))
 w.HTMLElement.prototype.scrollIntoView=()=>{}
-w.fetch=async(_,o)=>{requests.push(JSON.parse(o.body));return {ok:true,json:async()=>({result:false})}}
-w.eval(source('ui.js').replace('start().catch(e=>','window.test={hydrate,change,drain:()=>pending};false&&start().catch(e=>'))
+// Status checks for background suggestions are answered separately.
+let background=false
+w.fetch=async(_,o)=>{
+ const data=JSON.parse(o.body)
+ if(data.opName==='assistant'){if('id' in data)decisions.push(data);return {ok:true,json:async()=>({result:background})}}
+ requests.push(data);return {ok:true,json:async()=>({result:false})}
+}
+w.eval(source('ui.js').replace('start().catch(e=>','window.test={hydrate,change,isoDay,dueText,refreshAssist,drain:()=>pending};false&&start().catch(e=>'))
 const $=q=>w.document.querySelector(q),click=q=>{const el=$(q);assert(el,q);el.click()}
 const ids=()=>Array.from(w.document.querySelectorAll('aside .entry'),n=>+n.dataset.act.split(':')[1])
 const waiting='Waiting for reply',needs='Needs attention'
@@ -100,6 +106,50 @@ async function run(){
  view('Inbox');assert(!$('.dismissRow'));d();assert(ids().length)
  click('[data-act="more"]');click('#menu [data-act="undismiss"]')
  assert.deepEqual(view(needs),[3])
+ // Due dates sort first, share a label and clear when the task is done.
+ const day=w.test.isoDay
+ load(mail(5,{needs:true}),mail(6,{needs:true,due:day(3)}),mail(7,{needs:true,due:day(-2)}),mail(8,{needs:true,due:day()}),mail(9,{due:day()}))
+ assert.deepEqual(view(needs),[7,8,6,5])
+ assert.deepEqual(Array.from(w.document.querySelectorAll('aside .group'),n=>n.textContent),['Overdue','Due today','Later','No due date'])
+ assert.equal($('nav [data-act="view:Needs attention"] .dueBadge').title,'2 due today or overdue')
+ click('[data-act="read:5"]')
+ click('main [data-act="due"]');click('#menu [data-act="due:'+day(1)+'"]')
+ await w.test.drain()
+ assert.deepEqual(requests.at(-1),{opName:'patchMany',ids:[5],values:{needs:true,dismissed:false,due:day(1)}})
+ assert.equal($('main .dueButton').textContent,'Due tomorrow')
+ click('main [data-act="due"]');click('#menu [data-act="due:pick"]')
+ $('#dueDate').value=day(9);click('[data-act="dueSave:5"]');await w.test.drain()
+ assert.equal(requests.at(-1).values.due,day(9))
+ load(mail(5,{needs:true,due:day(9)}));view('Inbox');assert.equal($('main .dueButton').textContent,w.test.dueText(day(9)));click('main [data-act="manualTrack"]');await w.test.drain()
+ assert.deepEqual(requests.at(-1).values,{needs:false,dismissed:true,due:''})
+ // Suggestions wait for a decision. Nothing is added before that.
+ w.test.hydrate({settings:{model:'qwen3.5:9b'},accounts:[{id:1,address:common.recipients,name:'Work'}],
+  messages:[mail(3),mail(2,{needs:true}),mail(1)]})
+ view(needs)
+ assert($('[data-act="autoReviewOn"]'),'automatic checks are opt-in')
+ background={state:'idle',left:0,error:'',failed:0,checked:[1,2,3],pending:[
+  {id:3,status:'open',reason:'<img src=x> Send it',quote:'Review?',due:day(2)},{id:1,status:'open',reason:'Reply',quote:'Review?',due:''},
+  {id:2,status:'resolved',reason:'Done',quote:'Review?',due:''},{id:99,status:'open',reason:'Gone',quote:'x',due:''}]}
+ click('[data-act="autoReviewOn"]');await tick()
+ assert.equal(requests.at(-1).opName,'settings');assert.equal(requests.at(-1).autoReview,true)
+ assert.equal($('nav [data-act="view:Needs attention"] .hintBadge').textContent,'+3')
+ assert.deepEqual(ids(),[2])
+ const before=requests.length
+ click('[data-act="suggestions"]')
+ assert.equal(w.document.querySelectorAll('.reviewCard').length,3);assert.equal($('.reviewCard img'),null)
+ assert.equal($('#due3').value,day(2));assert.equal($('#due2'),null)
+ assert.equal(requests.length,before)
+ background={...background,pending:[]}
+ $('#due3').value=day(4)
+ click('[data-act="reviewApply:3"]');await w.test.drain()
+ assert.deepEqual(requests.at(-1),{opName:'patchMany',ids:[3],values:{needs:true,dismissed:false,due:day(4)}})
+ click('[data-act="reviewSkip:1"]');click('[data-act="reviewApply:2"]');await w.test.drain()
+ assert.deepEqual(decisions.slice(-3).map(d=>[d.id,d.accept]),[[3,true],[1,false],[2,true]])
+ assert.deepEqual(ids(),[3])
+ click('[data-act="close"]')
+ // Mail that was already checked is not reviewed again unless asked.
+ click('[data-act="reviewStart"]')
+ assert(!$('[data-act="reviewRun:recent"]'));assert($('[data-act="reviewRun:again"]'));click('[data-act="close"]')
  assert.deepEqual(errors,[])
  console.log('Explicit tracking, AI review and approval, single and bulk dismissal, keyboard and undo passed')
 }

@@ -18,7 +18,7 @@ FILES = (
     "LICENSE", "NOTICE", "licenses/GPL-3.0.txt",
     "app/desktop.py",
     "app/launch.py",
-    "app/review.py",
+    "app/review.py", "app/assistant.py", "app/duedates.py", "app/reminders.py",
     "Start Folio Browser.cmd",
     "Start Folio Browser Test.cmd",
     "native/Microsoft.Web.WebView2.LICENSE.md",

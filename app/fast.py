@@ -39,10 +39,9 @@ def state(s,p):
     deleted=[]
     with s.db() as c:
         first=bool(p.get('first'))
-        now=int(time.time()*1000)
         if not first or not c.execute('select 1 from message limit 1 offset 200').fetchone():
-            c.execute("""update message set local=json_set(local,'$.folder','Inbox','$.wakeAt',0)
-            where json_extract(local,'$.wakeAt') between 1 and ?""",(now,))
+            import reminders
+            reminders.wake(s,c)
         last=c.execute('select coalesce(max(seq),0) from changed').fetchone()[0]
         cursor=p.get('cursor')
         full=p.get('instance')!=s.instance or type(cursor)!=int or not 0<=last-cursor<=100000

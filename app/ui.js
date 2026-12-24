@@ -324,7 +324,7 @@ function navigation(){
  $('#modes').innerHTML=['Mail','CalendarDays','Users'].map((ic,i)=>btn(ic,modes[i],'mode:'+i,i===mode?'on':'')).join('')
  const line=(k,ic,group)=>{
  let n=['Inbox','Unread','Drafts','Needs attention','Waiting for reply','Snoozed'].includes(k)?mail.filter(m=>match(m,k)&&(k!=='Inbox'||m.unread)).length:0
- return `<button ${sideAttr("view:"+k,group)} class="navrow ${mode===0&&!query.value&&folder===k?'on':''}" data-act="view:${esc(k)}" title="${esc(pretty(k))}">${ic?icon(ic):`<i class="dot" style="--color:${labels[k]}"></i>`}<span class="ell">${esc(pretty(k))}</span>${grow}<span class="count">${n||''}</span></button>`}
+ return `<button ${sideAttr("view:"+k,group)} class="navrow ${mode===0&&!query.value&&folder===k?'on':''}" data-act="view:${esc(k)}" title="${esc(pretty(k))}">${ic?icon(ic):`<i class="dot" style="--color:${labels[k]}"></i>`}<span class="ell">${esc(pretty(k))}</span>${grow}${followBadges(k,n)}</button>`}
  const pos=nav.scrollTop
  nav.innerHTML=`<div class="navhead"><button data-act="accounts">${icon('Layers')}<span class="ell">${esc(accounts[acct])}</span>${icon('ChevronDown')}</button>${btn('SquarePen','New message (C)','compose','compose')}</div>`+sidebarContent(line)+`<div class="foot"><button class="grow syncFoot" data-act="syncInfo" title="Sync details"><i class="dot ${syncing?'active':syncState.phase==='partial'?'warn':''}"></i><span class="ell">${esc(statusText)}</span></button>${btn("RefreshCw","Sync all unlocked accounts","sync",syncing?"spin":"")}${btn('Rows3','Display density','density')}</div>`
  nav.scrollTop=pos
@@ -484,7 +484,9 @@ function list(reset){
   row.open=row.key===openGroup
   row.pin=row.items.some(x=>x.pin)
  }
- rows.sort((a,b)=>Number(b.pin)-Number(a.pin)||b.head.stamp-a.head.stamp||b.head.id-a.head.id)
+ // Follow-ups with a due date come first, soonest at the top.
+ const byDue=canDismiss&&rows.some(r=>r.head.due)
+ rows.sort((a,b)=>Number(b.pin)-Number(a.pin)||(byDue?(a.head.due||'9999').localeCompare(b.head.due||'9999'):0)||b.head.stamp-a.head.stamp||b.head.id-a.head.id)
  if(reverse)rows.reverse()
  visible=rows.flatMap(r=>r.open?r.items:[r.head])
  if(reset)clearRange()
@@ -507,11 +509,11 @@ function list(reset){
   const second=people&&child?m.title:many&&!people?label:m.title
   const active=(!many||!row.open)&&(picked.size?picked.has(m.id):sel===m.id)
   return `<div tabindex="0" role="button" aria-pressed="${active}" class="entry ${child?'childMail':''} ${(many?row.items.some(x=>x.unread):m.unread)?'unread':''} ${active?'chosen':''}" data-act="${many?'bundle':'read'}:${m.id}" ${many?'aria-expanded="'+row.open+'"':''}>
- ${many?icon(row.open?'ChevronDown':'ChevronRight'):preferences.faces&&!child?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${accountBadge(m)}${many?'<span class="threadnum">'+row.items.length+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}<time>${child?m.day+' · ':''}${m.time}</time></div>
+ ${many?icon(row.open?'ChevronDown':'ChevronRight'):preferences.faces&&!child?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${accountBadge(m)}${many?'<span class="threadnum">'+row.items.length+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}${canDismiss&&m.due?'<span class="dueTag '+dueState(m.due)+'">'+esc(dueText(m.due))+'</span>':''}<time>${child?m.day+' · ':''}${m.time}</time></div>
  <div class="ell subject">${esc(second)}</div>${child?'':'<div class="ell snippet">'+esc(m.partial?"Header only · "+bytes(m.partial):pre(m))+'</div>'}</div>${canDismiss?btn('Check','Dismiss from '+folder+' (D)','dismiss:'+m.id,'dismissRow'):''}</div>`
  }
  rows.slice(from,from+150).forEach(row=>{
-  const date=row.head.day
+  const date=byDue?dueGroup(row.head.due):row.head.day
   if(date!==last){text+='<div class="group">'+date+'</div>';last=date}
   text+=entry(row.head,row)
   if(row.open&&row.items.length>1)text+=row.items.map(m=>entry(m,null,true)).join('')
@@ -544,7 +546,7 @@ function reader(){
  return `<article class="message"><div class="info">${avatar(p)}<div class="grow"><div class="ell"><b>${p===-1?'Me':esc(name)}</b> <span class="meta">&lt;${esc(p===-1?addresses[m.acct]:address)}&gt;</span></div><button class="small" data-act="details:${source.id}">to ${p===-1?esc(m.to||team[m.p][0]):'me'} ${icon('ChevronDown')}</button></div><time>${date}</time>${latest?btn('Ellipsis','Message options','more'):btn('ChevronUp','Collapse','history:'+i)}</div>
  ${files(source)}${displayMessage(source,latest?body:source.body)}</article>`
  }
- main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}${followView()?grow+'<button class="dismissMail" data-act="dismiss" title="Dismiss from '+folder+' (D)">'+icon("Check")+'Dismiss</button>':trackButton(m)}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b></div>'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
+ main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}${followView()?grow+'<button class="dismissMail" data-act="dismiss" title="Dismiss from '+folder+' (D)">'+icon("Check")+'Dismiss</button>':trackButton(m)}${dueButton(m)}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b></div>'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
  <div class="replybar"><div class="quick">${btn(draft?'SquarePen':'Reply',draft?'Edit draft':'Reply',draft?'edit':'reply')}<button class="grow ell" data-act="${draft?'edit':'reply'}">${draft?'Continue draft…':'Reply to '+(m.to?esc(m.to.split('@')[0]):esc(team[m.p][0].split(' ')[0]))+'…'}</button>${btn('Paperclip','Attach a file','attach')}${btn('Sparkles','Draft reply with local Ollama','suggest','accent')}${div}${btn('Forward','Forward','forward')}</div></div>`
  main.querySelector('[data-act=prev]').disabled=idx<=0
  main.querySelector('[data-act=next]').disabled=idx>=visible.length-1
@@ -929,6 +931,7 @@ function linkMessages(){
   let group=copies.get(m.copyKey)
   if(!group){group={};copies.set(m.copyKey,group)}
   group.dismissed||=m.dismissed===true
+  group.due||=m.due||''
   group.tracked||=(m.out?m.trackReply:m.needs)===true
   if(!group.best||(!['Inbox','Sent'].includes(group.best.folder)&&['Inbox','Sent'].includes(m.folder)))group.best=m
   for(const ref of m.refs||[])if(ref){
@@ -940,6 +943,7 @@ function linkMessages(){
   const m=rows[i],g=copies.get(m.copyKey)
   m.thread=root(m.copyKey)
   m.dismissed=!!g.dismissed
+  m.due=g.due
   m.mirror=m!==g.best
   m.tracked=!!g.tracked
   const prior=history.get(m.thread)||[]
@@ -967,21 +971,98 @@ function trackingOption(m){
  if(m.dismissed&&m.tracked)return [['Undo dismissal','undismiss','Check']]
  return [[m.out?(m.tracked?'Stop tracking reply':'Track reply'):(m.tracked?'Clear attention':'Needs attention'),m.out?'trackReply':'needs',m.out?'Hourglass':'Sparkles'],...ai]
 }
-function setTracking(m,on){
+function setTracking(m,on,due){
  if(!canTrack(m))return Promise.resolve()
  const copies=mail.filter(r=>r===m||(m.copyKey&&m.copyKey===r.copyKey))
  const values={[m.out?'trackReply':'needs']:on,dismissed:!on}
+ // A finished follow-up must not remind anyone.
+ if(!on)due=''
+ if(due!==undefined&&due!==(m.due||''))values.due=due
  for(const r of copies)Object.assign(r,values,{tracked:on})
  pending=pending.then(()=>api('patchMany',{ids:copies.map(r=>r.id),values})).catch(e=>{
   failure(e);setTimeout(()=>reload(true).catch(failure),0)
  })
  render()
- toast(on?'Added to '+(m.out?'Waiting for reply':'Needs attention'):'Removed from follow-ups')
+ toast(on?(due?dueText(due)+' · ':'Added to ')+(m.out?'Waiting for reply':'Needs attention'):'Removed from follow-ups')
  return pending
 }
 function followTools(){
- const waiting=folder==='Waiting for reply'
- return '<div class="followTools"><div class="flex">'+icon('Sparkles','accent')+'<b>Manual list</b>'+grow+button('Review with AI','reviewStart')+'</div><div class="meta">Right-click '+(waiting?'a sent email and choose Track reply.':'a received email and choose Needs attention.')+' Items stay until you dismiss them.</div></div>'
+ const waiting=folder==='Waiting for reply',n=suggestionsFor(folder).length
+ const auto=!!options.model&&options.autoReview===true
+ let note='Right-click '+(waiting?'a sent email and choose Track reply.':'a received email and choose Needs attention.')+' Items stay until you dismiss them.'
+ if(auto)note=assist.state==='error'?esc(assist.error)+' Folio will try again in a few minutes.'
+  :assist.left?'AI is checking new mail · '+assist.left+' left':'AI checks new mail in the background. You approve every change.'
+ if(auto&&assist.failed)note+=' '+assist.failed+' could not be checked.'
+ return '<div class="followTools"><div class="flex">'+icon('Sparkles','accent')+'<b>Follow-ups</b>'+grow+button('Review with AI','reviewStart')+'</div>'
+  +(n?button('Check '+n+' suggestion'+(n===1?'':'s'),'suggestions',true):'')
+  +'<div class="meta">'+note+'</div>'
+  +(auto&&assist.state==='error'?button('Try now','assistRetry'):!auto&&options.model?button('Check new mail automatically','autoReviewOn'):'')+'</div>'
+}
+// Due dates are plain local days, such as 2026-12-31. They have no time zone.
+const isoDay=(offset=0)=>{const d=new Date();d.setDate(d.getDate()+offset);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+const dueState=due=>due<isoDay()?'late':due===isoDay()?'now':''
+function dueText(due){
+ if(due===isoDay())return 'Due today'
+ if(due===isoDay(1))return 'Due tomorrow'
+ const text=new Date(due+'T12:00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short'})
+ return (due<isoDay()?'Overdue · ':'Due ')+text
+}
+const dueGroup=due=>!due?'No due date':due<isoDay()?'Overdue':due===isoDay()?'Due today':due===isoDay(1)?'Due tomorrow':'Later'
+function dueButton(m){
+ if(!canTrack(m)||!m.tracked||m.dismissed)return ''
+ return '<button class="dismissMail dueButton '+(m.due?dueState(m.due):'')+'" data-act="due" title="Choose a due date">'+icon('CalendarClock')+(m.due?dueText(m.due):'Add due date')+'</button>'
+}
+function dueMenu(m,el){
+ const monday=8-(new Date().getDay()||7)
+ const items=[['Today','due:'+isoDay()],['Tomorrow','due:'+isoDay(1)],['Next Monday','due:'+isoDay(monday)]].map(([name,act])=>[name,act,'CalendarClock',m.due===act.slice(4)])
+ pop(el,[...items,['Choose a date…','due:pick','CalendarDays'],...(m.due?[['Remove due date','due:none','X']]:[])],'Due date')
+}
+function dueDialog(m){
+ modal('Due date','<label><span>Due</span><input type="date" id="dueDate" value="'+esc(m.due||isoDay(1))+'"></label><p class="tip">The desktop app reminds you at 9:00 the day before, on the day and while it is overdue.</p><div class="flex formend">'+grow+button('Save','dueSave:'+m.id,true)+'</div>')
+}
+// Background suggestions. The worker proposes. Nothing changes until a card is accepted here.
+let assist={state:'off',left:0,error:'',pending:[],checked:[],failed:0},assistDay=isoDay()
+function suggestionsFor(view){
+ return (assist.pending||[]).filter(s=>{
+  const m=byID(s.id)
+  return canTrack(m)&&!m.dismissed&&!m.muted&&(!acct||m.acct===acct)&&m.tracked===(s.status==='resolved')&&(view==='Waiting for reply')===!!m.out
+ })
+}
+function followBadges(k,total){
+ const count='<span class="count">'+(total||'')+'</span>'
+ if(k!=='Needs attention'&&k!=='Waiting for reply')return count
+ const due=mail.filter(m=>m.due&&m.due<=isoDay()&&match(m,k)).length,n=suggestionsFor(k).length
+ return (n?'<span class="hintBadge" title="'+n+' AI suggestion'+(n===1?'':'s')+' to check">+'+n+'</span>':'')+(due?'<span class="count dueBadge" title="'+due+' due today or overdue">'+total+'</span>':count)
+}
+async function refreshAssist(data={}){
+ const before=JSON.stringify([assist,assistDay])
+ const next=await api('assistant',data)
+ if(!next||!Array.isArray(next.pending))return
+ assist=next;assistDay=isoDay()
+ if(before===JSON.stringify([assist,assistDay]))return
+ navigation()
+ if(followView()&&!activeDraft)list(false)
+}
+function dueSummary(){
+ const rows=mail.filter(m=>m.due&&(match(m,'Needs attention')||match(m,'Waiting for reply'))&&m.due<=isoDay())
+ const late=rows.filter(m=>m.due<isoDay()).length,today=rows.length-late
+ return [late&&late+' overdue',today&&today+' due today'].filter(Boolean).join(' · ')
+}
+function reviewCard(m,result,add){
+ const target=m.out?'Waiting for reply':'Needs attention'
+ return `<section class="reviewCard"><div class="meta">${esc(accounts[m.acct])} · ${esc(m.day)} · ${esc(m.out?m.recipients:m.address)}</div>
+   <b>${esc(m.title)}</b><p>${esc(result.reason)}</p><blockquote>${esc(result.quote)}</blockquote>
+   ${add?`<label class="dueField"><span>Due</span><input type="date" id="due${m.id}" value="${esc(result.due||'')}"><span class="meta">${result.due?'From the email. Please check.':'Optional'}</span></label>`:''}
+   <div class="flex">${button(add?'Add to '+target:'Mark done','reviewApply:'+m.id,true)}${button('Skip','reviewSkip:'+m.id)}${grow}${button('Open email','suggestOpen:'+m.id)}</div></section>`
+}
+function suggestions(){
+ const rows=suggestionsFor(folder)
+ reviewSession={recent:[],tracked:[],results:new Map(),scope:acct}
+ modal('AI suggestions','<p class="tip">Found in new mail by '+esc(options.model)+'. AI can be wrong or miss things. Skipped suggestions do not come back.</p><div class="reviewRows">'+(rows.map(s=>{
+  const m=byID(s.id),add=s.status==='open'
+  reviewSession.results.set(m.id,{key:reviewKey(m),add})
+  return reviewCard(m,s,add)
+ }).join('')||'<p>Nothing to check.</p>')+'</div>')
 }
 function linkedSample(m){
  const seen=new Set([m.copyKey]),ids=[m.id]
@@ -1001,19 +1082,20 @@ function reviewStart(single=null){
  }
  const waiting=single?single.out:folder==='Waiting for reply'
  const chosen=single?[single]:mail.filter(m=>(!acct||m.acct===acct)&&canTrack(m)&&!m.mirror&&!m.partial&&!m.dismissed&&!m.muted&&!!m.out===!!waiting)
- const recent=[],seen=new Set()
+ const recent=[],again=[],seen=new Set(),checked=new Set(assist.checked)
  for(const m of chosen){
   if(!single&&m.folder!==(waiting?'Sent':'Inbox'))continue
   if(seen.has(m.thread))continue
   seen.add(m.thread)
-  recent.push(m.id)
+  again.push(m.id)
+  if(single||!checked.has(m.id))recent.push(m.id)
  }
  const tracked=chosen.filter(m=>m.tracked).map(m=>m.id)
- reviewSession={recent,tracked,results:new Map(),scope:acct,waiting}
+ reviewSession={recent,again,tracked,results:new Map(),scope:acct,waiting}
  modal('Review with AI',`<p>Review ${single?'this message':esc(waiting?'sent mail':'received mail')+' in '+esc(accounts[acct])} with <b>${esc(options.model)}</b>. Each check uses the message and excerpts from up to four linked emails. Attachments are excluded.</p>
  <p class="meta">Folio only changes a list when you accept a suggestion. Closing stops further checks after the current request.</p>
- <div id="reviewBox"><div class="flex">${recent.length?button(single?'Review message':'Review latest '+Math.min(recent.length,8),'reviewRun:recent',true):''}${!single&&tracked.length?button('Check tracked items','reviewRun:tracked'):''}</div>
- ${!recent.length&&!tracked.length?'<p>No downloaded messages to review in this selection.</p>':''}</div>`)
+ <div id="reviewBox"><div class="flex">${recent.length?button(single?'Review message':'Review latest '+Math.min(recent.length,8),'reviewRun:recent',true):''}${!single&&tracked.length?button('Check tracked items','reviewRun:tracked'):''}${!recent.length&&again.length?button('Check latest '+Math.min(again.length,8)+' again','reviewRun:again'):''}</div>
+ ${!recent.length&&again.length?'<p>Recent mail has already been checked.</p>':''}${!again.length&&!tracked.length?'<p>No downloaded messages to review in this selection.</p>':''}</div>`)
 }
 function reviewKey(m){
  return JSON.stringify([m.id,m.acct,m.copyKey,m.tracked,m.dismissed,m.folder,m.muted,linkedSample(m)])
@@ -1043,13 +1125,10 @@ async function reviewRun(kind){
    if(add===m.tracked)continue
    session.results.set(m.id,{key,add})
    proposed++
-   const target=m.out?'Waiting for reply':'Needs attention'
-   rows.insertAdjacentHTML('beforeend',`<section class="reviewCard"><div class="meta">${esc(accounts[m.acct])} · ${esc(m.day)} · ${esc(m.out?m.recipients:m.address)}</div>
-   <b>${esc(m.title)}</b><p>${esc(result.reason)}</p><blockquote>${esc(result.quote)}</blockquote>
-   <div class="flex">${button(add?'Add to '+target:'Mark done','reviewApply:'+m.id,true)}${button('Skip','reviewSkip:'+m.id)}</div></section>`)
+   rows.insertAdjacentHTML('beforeend',reviewCard(m,result,add))
   }
  }catch(e){failed=true;status.textContent=e.message}
- finally{session.busy=false}
+ finally{session.busy=false;refreshAssist().catch(()=>{})}
  if(!container.isConnected)return
  if(!failed)status.textContent=scanned+' reviewed · '+(proposed?proposed+' suggested changes':'No changes suggested')
  if(queue.length)container.insertAdjacentHTML('beforeend',button(failed?'Retry':'Review next '+Math.min(queue.length,8),'reviewRun:'+kind))
@@ -1062,8 +1141,12 @@ function decideReview(id,apply,el){
   card.textContent='This conversation changed. Review it again.'
   return
  }
+ const due=$('#due'+id)?.value||''
  reviewSession.results.delete(id)
- if(apply)setTracking(m,item.add)
+ assist.pending=(assist.pending||[]).filter(s=>s.id!==id)
+ pending=pending.then(()=>api('assistant',{id,accept:apply})).catch(failure)
+ if(apply)setTracking(m,item.add,due)
+ else render()
  card.textContent=apply?(item.add?'Added to your list':'Marked done'):'Skipped'
 }
 async function desktopSettings(p={}){
@@ -1073,7 +1156,8 @@ async function desktopSettings(p={}){
  if(origin!==shade.firstElementChild)return
  settingsPage('Desktop',`<p>Minimise or close the window to keep Folio in the system tray. Click the tray icon to reopen. Right-click it to quit.</p>
  ${info.test?'<p>Test profile · startup is unavailable.</p>':line('Start in the tray when I sign in to Windows','startup',info.startup)}
- ${line('Notify me of new inbox mail','notifications',info.notifications)}
+ ${line('Notify me of new inbox mail and returning snoozed mail','notifications',info.notifications)}
+ ${line('Remind me about due follow-ups at 9:00','reminders',info.reminders)}
  <p class="meta">Notifications show a message count only. Background sync runs for unlocked accounts. Turn startup off before moving the folder.</p>
  `)
 }
@@ -1087,6 +1171,7 @@ async function quitFolio(){
 window.addEventListener?.('folioQuit',()=>quitFolio().catch(failure))
 window.addEventListener?.('folioRestore',()=>{
  if(!desktopMode)return
+ refreshAssist().catch(()=>{})
  if(activeDraft){deferredReload=true;return}
  api('progress').then(s=>{
   if(s.running&&!syncing){
@@ -1809,7 +1894,7 @@ async function askOpen(id){
 
 
 function aiSettings(){
- settingsPage('Local AI',`<p class="tip">Use a downloaded Ollama model to review follow-ups in either list. Suggestions require your approval. Optional. Leave the model empty to keep AI off. Folio uses Ollama on demand. Eco frees memory after each response and can slow the next request. Ask mail uses your question and up to eight matches and excerpts of linked replies per summary. Other AI buttons use the selected thread or draft. Attachments are excluded. Choose a locally hosted model.</p>${textField('Model','model',options.model||'','e.g. qwen3.5:9b')}<label>Memory use<select id="aiMemory"><option value="short">Standard · release after 30 seconds</option><option value="eco" ${options.aiMemory==='eco'?'selected':''}>Eco · release immediately</option><option value="warm" ${options.aiMemory==='warm'?'selected':''}>Keep ready for 5 minutes</option></select></label><div class="flex formend">${grow}${button('Turn off','aioff')}${button('Save','aimodel',true)}</div>`)
+ settingsPage('Local AI',`<p class="tip">Use a downloaded Ollama model to review follow-ups in either list. Suggestions require your approval. Optional. Leave the model empty to keep AI off. Folio uses Ollama on demand. Eco frees memory after each response and can slow the next request. Ask mail uses your question and up to eight matches and excerpts of linked replies per summary. Other AI buttons use the selected thread or draft. Attachments are excluded. Choose a locally hosted model.</p>${textField('Model','model',options.model||'','e.g. qwen3.5:9b')}<label>Memory use<select id="aiMemory"><option value="short">Standard · release after 30 seconds</option><option value="eco" ${options.aiMemory==='eco'?'selected':''}>Eco · release immediately</option><option value="warm" ${options.aiMemory==='warm'?'selected':''}>Keep ready for 5 minutes</option></select></label>${checkField('Check new mail in the background and suggest follow-ups','autoReview',options.autoReview===true)}<p class="tip">Folio checks Inbox and Sent mail from the last seven days, one message at a time, while it is open or in the tray. Newsletters are skipped. This uses your computer’s processor or graphics card. Suggestions wait for your approval.</p><div class="flex formend">${grow}${button('Turn off','aioff')}${button('Save','aimodel',true)}</div>`)
 }
 async function assistantTask(k,m,el){
  if(k==='summary'&&brief){brief=false;reader();return}
@@ -2004,7 +2089,13 @@ function handleLive(k,v,el,m){
  case 'remove':activeDraft.files.splice(+v,1);chips();markDirty();break
  case 'ai':aiSettings();break
  case 'aioff':options.model='';persist();settings();toast('Local AI off');break
- case 'aimodel':options.aiMemory=$('#aiMemory').value;options.model=$('#model').value.trim();persist();settings();break
+ case 'aimodel':options.aiMemory=$('#aiMemory').value;options.model=$('#model').value.trim();options.autoReview=$('#autoReview').checked;persist();settings();run(pending.then(()=>refreshAssist()));break
+ case 'autoReviewOn':options.autoReview=true;persist();render();toast('AI will check new mail and suggest follow-ups');run(pending.then(()=>refreshAssist({retry:true})));break
+ case 'assistRetry':assist={...assist,state:'waiting',error:''};render();run(refreshAssist({retry:true}));break
+ case 'suggestions':suggestions();break
+ case 'suggestOpen':action('open:'+v);break
+ case 'due':if(!v)dueMenu(m,el);else if(v==='pick')dueDialog(m);else run(setTracking(m,true,v==='none'?'':v));break
+ case 'dueSave':{const value=$('#dueDate').value;if(!value)toast('Choose a date.');else{close();run(setTracking(byID(+v),true,value))}break}
  case 'summary':case 'suggest':case 'polish':if(k!=='polish'&&m.partial)toast('Download this message first.');else run(assistantTask(k,m,el));break
  case 'calendar':run(calendars());break
  case 'approve':case 'decline':case 'revoke':run(serverDecision(k,+v,el));break
@@ -2033,6 +2124,9 @@ async function start(){
   statusText='Local';navigation()
  }
  autoCalendar()
+ if(dueSummary())toast('Follow-ups · '+dueSummary())
+ refreshAssist().catch(()=>{})
+ setInterval(()=>{if(!document.hidden)refreshAssist().catch(()=>{})},20000)
  api('backups').then(b=>{if(b.error)toast('Backup failed · see Settings → Backups')}).catch(failure)
  api('history').then(rows=>{if(rows.some(r=>r.status==='Check delivery'))toast('Review uncertain delivery in Settings → Outbox')}).catch(failure)
  setInterval(autoCalendar,300000)

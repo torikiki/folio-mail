@@ -5,7 +5,7 @@ import json, queue, threading, time, uuid, winreg
 from pathlib import Path
 from urllib.parse import urlsplit
 from engine import check, start_sync
-import recovery
+import recovery, reminders
 
 BASE = Path(__file__).resolve().parents[1]
 P, I, U, W = c.c_void_p, c.c_int32, c.c_uint32, c.c_wchar_p
@@ -118,7 +118,11 @@ def option(store, p):
     if 'notifications' in p:
         check(type(p['notifications']) is bool,'Invalid preference.')
         store.set('desktopNotifications',p['notifications'])
-    return dict(test=test,startup=not test and startup_active(),notifications=store.get('desktopNotifications',True))
+    if 'reminders' in p:
+        check(type(p['reminders']) is bool,'Invalid preference.')
+        store.set('desktopReminders',p['reminders'])
+    return dict(test=test,startup=not test and startup_active(),notifications=store.get('desktopNotifications',True),
+                reminders=store.get('desktopReminders',True))
 
 class Host:
     def __init__(self, server, directory, url, tray_start):
@@ -230,7 +234,7 @@ class Host:
     def monitor(self):
         # Keep mail current when Chromium suspends a hidden page. Avoid a
         # second scheduled job while the visible window owns the sync timer.
-        last_sync = last_backup = 0
+        last_sync = last_backup = last_check = 0
         last_id = None
         while not self.srv.stop.wait(2):
             try:
@@ -241,6 +245,9 @@ class Host:
                 if now-last_backup>=3600 or not last_backup:
                     last_backup=now
                     recovery.daily(self.store)
+                if not last_check or now-last_check>=30:
+                    last_check=now
+                    self.remind()
                 if self.hidden.is_set() and (not last_sync or now-last_sync>=120):
                     last_sync=now
                     if not self.store.progress.snapshot()['running']:
@@ -260,6 +267,14 @@ class Host:
                 # A transient sync or database error must not strand the tray.
                 continue
 
+    def remind(self):
+        with self.store.db() as db: reminders.wake(self.store,db)
+        count=reminders.take_woken(self.store)
+        if count and self.store.get('desktopNotifications',True):
+            self.queue.put('A snoozed email is back in your inbox' if count==1 else f'{count} snoozed emails are back in your inbox')
+        text=reminders.daily(self.store)
+        if text: self.queue.put(text)
+
     def tick(self):
         if self.closing: return
         if self.srv.stop.is_set():
@@ -273,6 +288,7 @@ class Host:
         while not self.queue.empty():
             change=self.queue.get_nowait()
             if change=='open': self.restore()
+            elif self.tray_ok and isinstance(change,str): self.message(change)
             elif self.tray_ok: self.message('New mail in your inbox' if change==1 else f'{change} new messages in your inbox')
 
     def window_proc(self,h,msg,a,b):
