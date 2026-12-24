@@ -1,19 +1,19 @@
 # Folio roadmap
 
-## 0.13 · Desktop preview validation
+## Ongoing desktop validation
 
 - Test on a clean Windows x64 account with the WebView2 Runtime.
 - Verify reopen, startup, window position across monitors, tray alerts, attachments and shutdown during sync.
 - Compare manual lists with reviewed Qwen suggestions on Italian and English threads.
 - Check upgrade and restore on a backed-up profile.
 
-## 0.14 · Installation and updates
+## 0.14 · Released
 
-Test a signed installer, authenticated update packages, rollback and profile compatibility.
+Portable Windows build with sender identities, Settings navigation, external image controls, clearer selection and automatic conversation collapse.
 
 ## 0.15 · Windows distribution
 
-Package the app, verify signed updates and add optional default mail handler registration. Check rollback and profile compatibility.
+Test a signed installer, verify signed updates and add optional default mail handler registration. Check rollback and profile compatibility.
 
 ## 0.16 · Large mailboxes
 

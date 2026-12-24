@@ -4,20 +4,20 @@ Folio is a Windows email client with a local SQLite mailbox and optional AI assi
 
 ![Folio reading a fictional message about exhibition posters, with the inbox and follow-up views on the left](docs/inbox.png)
 
-**0.13.0 desktop preview** opens in a native Windows window using WebView2. Track follow-ups manually or review suggestions from a local model. The browser launchers remain available.
+**Folio 0.14.0** opens in a native Windows window using WebView2. Track follow-ups manually or review suggestions from a local model. The browser launchers remain available.
 
-[Windows guide](docs/windows-0.12.txt) · [Feature notes](docs/preview-notes.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
+[Windows guide](README.txt) · [Feature notes](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 ## Try it on Windows
 
-1. **[Download for Windows x64](https://github.com/torikiki/folio-mail/releases/tag/v0.13.0-alpha.3)** (portable preview). Check [Releases](https://github.com/torikiki/folio-mail/releases) for a Windows x64 ZIP. If there is no package yet, use the source instructions below.
+1. **[Windows x64 releases](https://github.com/torikiki/folio-mail/releases)**. Download the Folio 0.14.0 Windows ZIP from the release assets. The automatically generated source archives omit the portable runtime.
 2. Extract the entire archive. Start **Start Folio Test.cmd** and check for **Folio TEST**. Import a fictional EML file. The test profile persists between sessions and can still access the network.
 3. Try **Ctrl+Shift+K** to find a contact in English or Italian. Select a follow-up and press **D** to dismiss it locally. Undo is available for eight seconds.
-4. Choose **Settings → Quit Folio** before switching versions. Back up your regular profile before using **Start Folio.cmd**. This desktop preview has not been validated with a live mailbox on Windows.
+4. Choose **Settings → Quit Folio** before switching versions. Back up your regular profile before using **Start Folio.cmd**. Use the test profile before connecting a live mailbox.
 
 ## Mail and calendar
 
-In the development version, **Settings → Accounts** separates your private account label from the optional **From name** sent to recipients. Leaving From name blank sends just the address. Use **Back** to return to the parent settings page.
+**Settings → Accounts** separates your private account label from the optional **From name** sent to recipients. Leaving From name blank sends just the address. Use **Back** to return to the parent settings page.
 
 External HTTPS images load automatically in the reader. Image requests can reveal when you open mail. Turn off **Load external images automatically** in Settings to choose per message.
 
@@ -28,7 +28,7 @@ External HTTPS images load automatically in the reader. Image requests can revea
 
 ## Run from source
 
-This development branch supports **--test-profile**. The command below uses a separate persistent database, backups and instance lock in `%LOCALAPPDATA%\Folio-Test`. Look for **Folio TEST** in the header. Use synthetic mail only. Network access still works, so any real accounts added here could send or sync live mail. Omitting the flag opens the regular profile.
+Folio supports **--test-profile**. The command below uses a separate persistent database, backups and instance lock in `%LOCALAPPDATA%\Folio-Test`. Look for **Folio TEST** in the header. Use synthetic mail only. Network access still works, so any real accounts added here could send or sync live mail. Omitting the flag opens the regular profile.
 
 From PowerShell in a fresh checkout, use Python 3.12 and Node 22 or later. The tests also need OpenSSL on PATH. The bundled Windows release originally used Python 3.14.11.
 
@@ -52,6 +52,12 @@ The Windows profile lives in `%LOCALAPPDATA%\Folio`. The mail database and backu
 
 ## Licence
 
-The project licence is undecided. No open-source licence has been granted for Folio’s original code. Third-party components retain their own terms.
+Copyright © 2026 Massimiliano Caudullo.
+
+Folio’s original code and documentation use the [Folio Source-Available License](LICENSE). It combines the Apache 2.0 base terms with the Commons Clause v1.0 restriction. Both parts apply together.
+
+You can use Folio at home or at work, modify it and share free copies under these terms. Selling Folio, rebranding it for resale or charging for a service that derives its value entirely or substantially from Folio requires separate permission. For a product that builds on Folio, the deciding factor is where the value comes from. The amount of code changed alone does not determine permission.
+
+See [NOTICE](NOTICE) for third-party components, which retain their own terms.
 
 Inter and Lucide credits and license text are preserved in [app/index.html](app/index.html).

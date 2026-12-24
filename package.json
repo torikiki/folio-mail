@@ -1,5 +1,6 @@
 {
   "name": "folio-mail",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "description": "Development tools for the Folio interface tests",
   "engines": { "node": ">=22" },

@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.14.0-dev · Unreleased
+## Folio 0.14.0 · 24 December 2026
+
+- Adopt the Folio Source-Available License for original project code and documentation.
+  Include the full terms and third-party notices in the Windows ZIP.
 
 - Set a private account label and an optional From name for each mailbox.
   Preview the outgoing identity when editing the account, composing or confirming a send.
@@ -15,7 +18,6 @@
   in light mode and a contrasting edge in both.
 - Opening a new conversation or selecting another email folds the previous
   conversation. Messages in a multi-selection remain visible.
-
 
 ## Folio 0.13.0 · Windows desktop preview
 

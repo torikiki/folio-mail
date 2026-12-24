@@ -1,11 +1,11 @@
-Folio 0.14.0-dev · Windows x64 desktop preview · 24 December 2026
+Folio 0.14.0 · Windows x64 · 24 December 2026
 
 First launch
 
 1. In your current version, use Settings > Backups and check the new backup.
    Wait for active sync and sends to finish. Use Settings > Quit Folio.
 2. Extract the entire ZIP into a new permanent folder. Keep Folio.exe with
-   its app, native, vendor and runtime folders. This portable preview is
+   its app, native, vendor and runtime folders. This portable build is
    unsigned and needs Microsoft Edge WebView2 Runtime on Windows x64.
 3. For an isolated trial, double-click Start Folio Test.cmd. Look for
    Folio TEST. This profile is separate and persistent. It has network
@@ -76,11 +76,15 @@ match verifies the words only. Missing headers, partial sync and shortened
 text can affect the decision. Skip leaves the message unchanged. The model
 cannot send mail, change folders or approve its own suggestions.
 
-Preview status
+Testing and limitations
 
 Tested with synthetic mail, temporary SQLite profiles, simulated servers,
 mocked desktop callbacks and simulated AI responses on Linux. Windows
 launch, notifications, live accounts and real model accuracy still need
 testing. No installer, automatic updates or code signing in this build.
 
-Earlier release notes and reference (historical behavior)
+Licence
+
+Copyright © 2026 Massimiliano Caudullo. See LICENSE for the Folio
+Source-Available License, including the Commons Clause condition.
+See NOTICE for third-party software and its separate terms.

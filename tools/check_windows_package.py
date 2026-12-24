@@ -19,7 +19,22 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
+def inspect_notices(root):
+    terms = (root / 'LICENSE').read_text(encoding='utf-8')
+    for marker in ('Folio Source-Available License', 'License Condition v1.0',
+                   'Licensor: Massimiliano Caudullo', 'END OF TERMS AND CONDITIONS'):
+        require(marker in terms, f'Missing licence text: {marker}')
+    for path in ('NOTICE', 'licenses/GPL-3.0.txt', 'runtime/LICENSE.txt',
+                 'native/launcher-LICENSE.txt', 'native/distlib-LICENSE.txt',
+                 'native/Microsoft.Web.WebView2.LICENSE.md'):
+        require((root / path).stat().st_size > 0, f'Empty notice: {path}')
+    for name in ('recurring_ical_events', 'x_wr_timezone'):
+        require(any((root / 'vendor').glob(f'{name}-*.dist-info/licenses/LICENSE*')),
+                f'Missing library licence: {name}')
+
+
 def inspect_package(root):
+    inspect_notices(root)
     for name in ('Folio.exe', 'native/WebView2Loader.dll', 'runtime/pythonw.exe', 'runtime/python.exe'):
         data = (root / name).read_bytes()
         offset = struct.unpack_from('<I', data, 60)[0]

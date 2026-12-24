@@ -1,4 +1,4 @@
-"""Build the preview from an explicit list of tracked files in a clean checkout."""
+"""Build the Windows release from an explicit list of tracked files in a clean checkout."""
 from hashlib import sha256
 from pathlib import Path
 import shutil
@@ -9,12 +9,13 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = "Folio-0.13.0-Windows-x64"
+NAME = "Folio-0.14.0-Windows-x64"
 URL = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
 DIGEST = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 FILES = (
     "Folio.exe",
     "README.txt",
+    "LICENSE", "NOTICE", "licenses/GPL-3.0.txt",
     "app/desktop.py",
     "app/launch.py",
     "app/review.py",

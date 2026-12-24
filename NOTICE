@@ -1,0 +1,32 @@
+Folio Mail
+Copyright 2026 Massimiliano Caudullo
+
+The Folio Source-Available License in LICENSE applies to the project's
+original code and documentation. Keep LICENSE, including the Commons
+Clause notice, with redistributions. The following third-party materials
+retain their own terms.
+
+Interface and launcher
+
+- app/index.html includes the notices for Inter (SIL Open Font License
+  1.1), Lucide (ISC) and Feather-derived icons (MIT).
+- The Windows executable uses a distlib launcher. See
+  native/launcher-LICENSE.txt and native/distlib-LICENSE.txt.
+- For native/WebView2Loader.dll, see native/Microsoft.Web.WebView2.LICENSE.md.
+  The WebView2 Runtime is installed separately.
+
+Portable Windows package
+
+- Python and its bundled components are covered by runtime/LICENSE.txt.
+- The vendor directory contains third-party Python distributions. Their
+  original licence texts are in the corresponding .dist-info/licenses
+  directories. They include icalendar, python-dateutil, typing-extensions
+  and tzdata.
+- Folio uses recurring-ical-events and x-wr-timezone under the GNU Lesser
+  General Public License, version 3 or later. Each includes its source
+  and LGPL text in the package. See also licenses/GPL-3.0.txt. These
+  libraries load separately from vendor. You may replace them with
+  compatible modified versions and reverse engineer the combined work
+  to debug changes to those libraries.
+
+Development dependencies retain their respective licences.
