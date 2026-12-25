@@ -536,6 +536,10 @@ function list(reset){
 
 function displayMessage(source,body){
  if(source?.lazy){readBody(source);return '<div class="copy meta" data-copy="'+source.id+'">Loading message…</div>'}
+ if(source&&!plainOnly&&showsDesign(source)){
+  const page=mailPage(source)
+  return '<div class="copy designed" data-copy="'+source.id+'">'+(page.blocked?imageButton(source):'')+'<iframe class="mailFrame" title="Message" sandbox="allow-same-origin" data-frame="'+source.id+'" style="height:'+(frameHeights.get(source.id)||320)+'px" srcdoc="'+esc(page.html)+'"></iframe></div>'
+ }
  if(source&&!plainOnly&&(source.rich||source.html)){
   const content=formatted(source.rich||source.html,source,!!source.key)
   if(content.includes('<img ')||content.replace(/<[^>]*>/g,'').trim())return '<div class="copy rich">'+content+'</div>'
@@ -543,6 +547,10 @@ function displayMessage(source,body){
  return '<div class="copy">'+body.split('\n\n').map(x=>'<p>'+esc(x)+'</p>').join('')+'</div>'
 }
 function reader(){
+ readMessage()
+ main.querySelectorAll?.('.mailFrame').forEach(fitFrame)
+}
+function readMessage(){
  if(picked.size>1)return bulkReader()
  const m=current()
  if(!m){
@@ -554,7 +562,7 @@ function reader(){
  function message(p,date,body,i){
  const [name,address,,company]=team[p],latest=i===undefined,source=latest?m:m.parents[i]
  if(!latest&&!expanded.has(i))return `<button class="old" data-act="history:${i}">${avatar(p)}<b>${p===-1?'Me':esc(name)}</b><span class="ell grow">${esc(body.replace(/\s+/g,' '))}</span><time>${date}</time></button>`
- return `<article class="message"><div class="info">${avatar(p)}<div class="grow"><div class="ell"><b>${p===-1?'Me':esc(name)}</b> <span class="meta">&lt;${esc(p===-1?addresses[m.acct]:address)}&gt;</span></div><button class="small" data-act="details:${source.id}">to ${p===-1?esc(m.to||team[m.p][0]):'me'} ${icon('ChevronDown')}</button></div><time>${date}</time>${latest?btn('Ellipsis','Message options','more'):btn('ChevronUp','Collapse','history:'+i)}</div>
+ return `<article class="message"><div class="info">${avatar(p)}<div class="grow"><div class="ell"><b>${p===-1?'Me':esc(name)}</b> <span class="meta">&lt;${esc(p===-1?addresses[m.acct]:address)}&gt;</span></div><button class="small" data-act="details:${source.id}">to ${p===-1?esc(m.to||team[m.p][0]):'me'} ${icon('ChevronDown')}</button></div><time>${date}</time>${source.partial?'':btn('Code','View source','source:'+source.id)}${latest?btn('Ellipsis','Message options','more'):btn('ChevronUp','Collapse','history:'+i)}</div>
  ${files(source)}${displayMessage(source,latest?body:source.body)}</article>`
  }
  main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}${followView()?grow+'<button class="dismissMail" data-act="dismiss" title="Dismiss from '+pretty(folder)+' (D)">'+icon("Check")+'Dismiss</button>':trackButton(m)}${dueButton(m)}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b></div>'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
@@ -676,7 +684,7 @@ function settings(){
  const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}">${v}</button>`).join('')
  modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div>${desktopMode?button('Desktop settings','desktop'):''}<div class="section">Theme</div><div class="flex">${choices('theme',['Dark','Light'])}</div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.16.0 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.16.1 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -748,7 +756,7 @@ function action(a,el){
 
  case 'tag':pop(el,[...Object.keys(labels).map(l=>[l,'setlabel:'+l,'Tag',m.label===l]),['No label','setlabel:','X',!m.label]],'Label');break
 
- case 'more':pop(el,[[plainOnly?'Formatted message':'Plain text','plain','TextAlignStart'],[m.pin?'Unpin':'Pin','pin','Pin'],[m.muted?'Unmute':'Mute','muted','BellOff'],[m.unread?'Mark as read':'Mark unread','unread','Mail'],...trackingOption(m),['Move to inbox','restore','Inbox'],...moveOption([m]),['Label','tag','Tag'],[m.folder==='Trash'?'Restore':'Move to trash','trash','Trash2']]);break
+ case 'more':pop(el,[[plainOnly?'Formatted message':'Plain text','plain','TextAlignStart'],...(!plainOnly&&m.rich&&!m.key?[[showsDesign(m)?'Simple view':'Original design','design','Newspaper']]:[]),...(m.partial?[]:[['View source','source:'+m.id,'Code']]),[m.pin?'Unpin':'Pin','pin','Pin'],[m.muted?'Unmute':'Mute','muted','BellOff'],[m.unread?'Mark as read':'Mark unread','unread','Mail'],...trackingOption(m),['Move to inbox','restore','Inbox'],...moveOption([m]),['Label','tag','Tag'],[m.folder==='Trash'?'Restore':'Move to trash','trash','Trash2']]);break
 
  case 'focus':document.body.classList.toggle('focus');reader();break
  case 'history':if(expanded.has(+v))expanded.delete(+v);else{expanded.add(+v);openedMail.add(current()?.parents[+v]?.id)}reader();break
@@ -1306,7 +1314,7 @@ window.addEventListener?.('folioRestore',()=>{
 function hydrate(state){
  searchResults=new Map()
  desktopMode=!!state.desktop;windows=state.windows;boxes=state.accounts;options=state.settings||{}
- if(!box(acct))acct=0
+ if(acct===1||!box(acct))acct=0
  Object.assign(preferences,options.appearance||{})
  Object.assign(labels,options.labels||{})
  Object.assign(custom,options.custom||{})
@@ -1658,7 +1666,7 @@ $('#eml').onchange=async e=>{
    await api('import',{data:await as64(file)});n++
   }catch(ex){fail.push(file.name+' · '+ex.message)}
  }
- await reload();acct=1;change('Inbox')
+ await reload();acct=0;change('Inbox')
  if(fail.length)modal('Import results',`<p>${n} processed</p><p class="error">${esc(fail.join('\n'))}</p>`)
  else toast(n+' processed · duplicates merged')
 }
@@ -1691,6 +1699,8 @@ function formatted(s,source=null,own=false){
  function copy(n){
   if(n.nodeType===3)return esc(n.nodeValue)
   if(n.nodeType!==1||['HEAD','TITLE','SCRIPT','STYLE','SVG','IFRAME','OBJECT','TEMPLATE','FORM','MATH'].includes(n.tagName))return ''
+  // Newsletters hide their preview line this way.
+  if(!own&&/(?:^|;)\s*display\s*:\s*none/i.test(n.getAttribute('style')||''))return ''
   const tag=n.tagName.toLowerCase(),href=(n.getAttribute('href')||'').trim()
   let attr=''
   if(tag==='a'&&/^(https?:\/\/|mailto:|tel:)/i.test(href))attr=' href="'+esc(href)+'" target="_blank" rel="noopener noreferrer"'
@@ -1728,8 +1738,141 @@ function formatted(s,source=null,own=false){
  }
  try{
   const result=Array.from(t.content.childNodes,copy).join('')
-  return (blocked?`<button class="secondary showImages" data-act="images:${source.id}" title="Remote images may inform the sender that you opened this message">${icon('FileImage')} Load external images</button>`:'')+result
+  return (blocked?imageButton(source):'')+result
  }catch{return ''}
+}
+const imageButton=m=>`<button class="secondary showImages" data-act="images:${m.id}" title="Remote images may inform the sender that you opened this message">${icon('FileImage')} Load external images</button>`
+// Designed mail, such as newsletters, needs its own style sheet and colours. It is shown on a light page in a
+// sandboxed frame. Scripts cannot run there, its styles cannot reach Folio, and its policy blocks remote content.
+const designChoice=new Map(),designs=new WeakMap(),frameHeights=new Map()
+function showsDesign(m){
+ if(!m?.rich||m.key)return false
+ if(designChoice.has(m.id))return designChoice.get(m.id)
+ if(!designs.has(m)){
+  const d=new DOMParser().parseFromString(m.rich,'text/html')
+  const css=Array.from(d.querySelectorAll('style'),n=>n.textContent).join(' ')
+  const plain=/^(?:#fff(?:fff)?|white|transparent|none|inherit|initial|rgb\(255, ?255, ?255\))?$/i
+  const coloured=Array.from(d.querySelectorAll('body,table,td,div,a')).some(n=>!plain.test((n.getAttribute('bgcolor')||'').trim())||!plain.test((/background(?:-color)?\s*:\s*([^;!]+)/i.exec(n.getAttribute('style')||'')?.[1]||'').trim()))
+  designs.set(m,!!d.querySelector('table table')&&(coloured||/@media[^{]*width/i.test(css)))
+ }
+ return designs.get(m)
+}
+function mailPage(m){
+ const d=new DOMParser().parseFromString(m.rich,'text/html'),allowed=(preferences.autoImages&&openedMail.has(m.id))||loadedImages.has(m.id)
+ let blocked=false
+ d.querySelectorAll('script,iframe,frame,frameset,object,embed,applet,link,meta,base,title,noscript,template,svg,math,audio,video').forEach(n=>n.remove())
+ for(const n of d.querySelectorAll('*')){
+  for(const a of Array.from(n.attributes))if(/^on|^(?:srcset|ping|target|formaction|autofocus|contenteditable)$/i.test(a.name))n.removeAttribute(a.name)
+  if(n.hasAttribute('href')){
+   const href=n.getAttribute('href').trim()
+   if(/^(https?:\/\/|mailto:|tel:)/i.test(href)){n.setAttribute('href',href);n.setAttribute('target','_blank');n.setAttribute('rel','noopener noreferrer')}
+   else n.removeAttribute('href')
+  }
+  if(/^https:/i.test((n.getAttribute('background')||'').trim())||/url\(\s*['"]?https:/i.test(n.getAttribute('style')||''))blocked=true
+  if(n.tagName!=='IMG'){n.removeAttribute('src');continue}
+  let src=(n.getAttribute('src')||'').trim()
+  if(/^cid:/i.test(src)){
+   let key=src.slice(4)
+   try{key=decodeURIComponent(key)}catch{}
+   src=m.inline?.[key.toLowerCase()]||''
+  }
+  if(/^https:\/\//i.test(src)&&!allowed)blocked=true
+  else if(/^https:\/\//i.test(src)||/^data:image\/(?:jpeg|png|gif|webp);base64,[a-z0-9+/=]+$/i.test(src)){n.setAttribute('src',src);continue}
+  n.removeAttribute('src')
+ }
+ const policy="default-src 'none'; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; img-src data:"+(allowed?' https:':'')
+ const head='<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="referrer" content="no-referrer"><style>html{background:#fff;color-scheme:light}body{margin:0;color:#222;font:14px/1.5 Arial,sans-serif}</style>'
+ // The frame grows with its content, so heights taken from the window would never settle.
+ const fit='<style>html,body{height:auto!important;min-height:0!important}body{display:flow-root!important}html{overflow-y:hidden!important}</style>'
+ return {blocked:blocked&&!allowed,html:'<!doctype html><html><head>'+head+d.head.innerHTML+fit+'</head>'+d.body.outerHTML+'</html>'}
+}
+function fitFrame(frame){
+ let page=null,turns=0
+ const connect=()=>{
+  const d=frame.contentDocument
+  if(!d?.body||d===page||d.URL!=='about:srcdoc'||d.readyState==='loading')return !!page
+  page=d
+  let times=0,width=0
+  const measure=()=>{
+   if(!frame.isConnected||times++>60)return
+   if(width!==frame.clientWidth){
+    // Shrink mail that is wider than the reading pane, down to 60%. Below that it scrolls sideways.
+    width=frame.clientWidth;times=0
+    for(const k of ['transform','transform-origin','width'])d.body.style.removeProperty(k)
+    const wide=d.documentElement.scrollWidth,scale=Math.max(.6,width/wide)
+    if(width&&wide>width+1){
+     d.body.style.setProperty('transform-origin','0 0','important')
+     d.body.style.setProperty('transform','scale('+scale+')','important')
+     d.body.style.setProperty('width',wide+'px','important')
+    }
+   }
+   const scrollbar=frame.clientHeight-d.documentElement.clientHeight
+   const height=Math.min(40000,Math.ceil(d.body.getBoundingClientRect().bottom)+Math.max(0,scrollbar)+2)
+   if(height<10||Math.abs(height-frame.offsetHeight)<2)return
+   frame.style.height=height+'px'
+   frameHeights.set(+frame.dataset.frame,height)
+  }
+  measure()
+  if(typeof ResizeObserver==='function'){const watch=new ResizeObserver(measure);watch.observe(d.body);watch.observe(frame)}
+  frame.addEventListener('load',()=>{times=0;measure()})
+  // The frame has no scripts of its own. Give links, menus and shortcuts back to Folio.
+  const open=e=>{
+   if(e.type==='auxclick'&&e.button!==1)return
+   const link=e.target.closest?.('a[href],area[href]')
+   if(!link)return
+   e.preventDefault()
+   const a=document.createElement('a')
+   a.href=link.getAttribute('href');a.target='_blank';a.rel='noopener noreferrer';a.click()
+  }
+  d.addEventListener('click',open);d.addEventListener('auxclick',open)
+  d.addEventListener('pointerdown',()=>{menu.style.display='none'})
+  d.addEventListener('keydown',e=>{
+   const {key,ctrlKey,metaKey,shiftKey,altKey,repeat}=e
+   const copy=new KeyboardEvent('keydown',{key,ctrlKey,metaKey,shiftKey,altKey,repeat,bubbles:true,cancelable:true})
+   if(!frame.dispatchEvent(copy))e.preventDefault()
+  })
+  d.addEventListener('contextmenu',e=>{
+   if(d.getSelection()?.toString()||e.target.closest?.('a'))return
+   const r=frame.getBoundingClientRect()
+   if(!frame.dispatchEvent(new MouseEvent('contextmenu',{clientX:r.left+e.clientX,clientY:r.top+e.clientY,bubbles:true,cancelable:true})))e.preventDefault()
+  })
+  for(const type of ['dragover','drop'])d.addEventListener(type,e=>e.preventDefault())
+  return true
+ }
+ frame.addEventListener('load',connect)
+ // Do not wait for slow images before showing the full height.
+ const wait=()=>{if(!connect()&&frame.isConnected&&turns++<100)setTimeout(wait,20)}
+ wait()
+}
+let sourceView=null
+async function viewSource(id,tab){
+ const m=byID(id)
+ if(!m)return
+ await loadBody(m)
+ const html=m.rich||m.html||''
+ if(sourceView?.id!==id)sourceView={id}
+ const view=sourceView
+ view.tab=tab||(html?'html':'full')
+ const draw=(text,note='')=>{
+  view.text=text
+  const shown=text.slice(0,400000)
+  modal('Message source','<div class="flex">'+(html?[['html','HTML'],['full','Full message']].map(([k,name])=>'<button class="secondary '+(view.tab===k?'on':'')+'" data-act="sourceTab:'+k+'">'+name+'</button>').join(''):'')+grow+(text?button('Copy','sourceCopy')+button(view.tab==='html'?'Save .html':'Save .eml','sourceSave'):'')+'</div>'
+   +(note?'<p class="tip">'+esc(note)+'</p>':'')+(shown.length<text.length?'<p class="tip">Only the first part is shown. Copy or save for the full source.</p>':'')+(text?'<pre class="sourceText" tabindex="0">'+esc(shown)+'</pre>':''),true)
+ }
+ if(view.tab==='html'){draw(html);return}
+ if(!view.raw){
+  draw('','Reading the original from your mail server…')
+  const panel=shade.firstElementChild
+  try{view.raw=Uint8Array.from(atob(await api('original',{id})),c=>c.charCodeAt(0))}
+  catch(e){if(panel===shade.firstElementChild)draw('',e.message);return}
+  if(panel!==shade.firstElementChild)return
+ }
+ draw(new TextDecoder().decode(view.raw),'Headers and content as stored on your mail server.')
+}
+function saveSource(){
+ const full=sourceView.tab==='full',link=document.createElement('a')
+ link.href=URL.createObjectURL(new Blob([full?sourceView.raw:sourceView.text],{type:'application/octet-stream'}))
+ link.download='message-'+sourceView.id+(full?'.eml':'.html');link.click();setTimeout(()=>URL.revokeObjectURL(link.href),40000)
 }
 const loading=new Map()
 async function loadBody(m){
@@ -1744,6 +1887,7 @@ function readBody(m){
   if(sel!==id||mode||byID(m.id)!==m)return
   const area=main.querySelector('[data-copy="'+m.id+'"]')
   if(area)area.outerHTML=displayMessage(m,m.body)
+  main.querySelectorAll('.mailFrame').forEach(fitFrame)
  }).catch(failure)
 }
 let searchResults=new Map(),searchTimer,searchQueue=new Set()
@@ -2245,6 +2389,11 @@ function handleLive(k,v,el,m){
  case 'file':run(download(v));break
  case 'body':el.disabled=true;run(api('fetch',{id:+v}).then(()=>reload()).finally(()=>el.disabled=false));break
  case 'plain':plainOnly=!plainOnly;reader();break
+ case 'design':designChoice.set(m.id,!showsDesign(m));reader();break
+ case 'source':run(viewSource(+v));break
+ case 'sourceTab':run(viewSource(sourceView.id,v));break
+ case 'sourceCopy':run(navigator.clipboard.writeText(sourceView.text).then(()=>toast('Source copied')));break
+ case 'sourceSave':saveSource();break
  case 'details':m=byID(v)||m;modal('Message details',`<p>From &nbsp; ${esc(m.address)}</p><p>To &nbsp; ${esc(m.recipients)}</p>${m.cc?'<p>Cc &nbsp; '+esc(m.cc)+'</p>':''}<p>Mailbox &nbsp; ${esc(accounts[m.acct])}</p><p>${esc(new Date(m.stamp*1000).toLocaleString())}</p>`);break
  case 'desktop':{
   const [key,on]=v.split(':')

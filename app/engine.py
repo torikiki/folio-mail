@@ -818,6 +818,18 @@ def fetch_body(store,i):
         data,parts=parse(raw)
         store.put(a['id'],row['box'],row['validity'],row['uid'],{**old,**data,'partial':0},parts)
 
+def original(store,i):
+    """The untouched message, read from the server on request. Folio stores only its parsed parts."""
+    row=store.row(i)
+    check(row['box'].startswith('imap:'),'Folio does not keep the original of imported mail and drafts.')
+    check(json.loads(row['data']).get('partial',0)<=MAX,'Message exceeds the 32 MiB download limit.')
+    a=store.account(row['acct'])
+    with imap(a,store.password(a['id'])) as cl:
+        check(examine(cl,row['box'][5:])==row['validity'],'The folder changed. Sync again.')
+        raw=literal(cl,int(row['uid']),'')
+    check(raw,'Message no longer available.')
+    return encoded(raw)
+
 def draft_parts(store,p):
     out=[]
     total=0

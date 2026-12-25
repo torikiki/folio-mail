@@ -68,3 +68,10 @@ skipped or accepted. The due date is a local calendar day in the message
 state. A model date is kept only when the quoted deadline is in the message,
 and Folio's own reading of those words takes priority. Reminders contain
 counts, never message text.
+
+## Designed mail
+
+`formatted` reduces ordinary HTML mail to a small safe subset in the Folio style. Mail with nested
+tables and its own colours or responsive styles goes to `mailPage` instead. It is shown in an iframe
+with `sandbox="allow-same-origin"`: scripts, forms and popups are off, and Folio can still measure the
+height and handle links. The frame has its own policy, which allows images from HTTPS only after consent.
