@@ -188,7 +188,7 @@ class Host:
         if self.controller:
             method(self.controller,4,(I,),1)
             self.resize()
-            method(self.controller,12,(I,),0)
+            self.focus_view()
         if self.web:
             self.event('folioRestore')
 
@@ -275,12 +275,29 @@ class Host:
         text=reminders.daily(self.store)
         if text: self.queue.put(text)
 
+    def close_view(self):
+        # Closing moves the focus and sends window messages back to us. Forget the
+        # view first, so that none of them reaches a closed controller.
+        self.closing=True
+        controller,web,self.controller,self.web=self.controller,self.web,None,None
+        if controller:
+            try: method(controller,24)
+            except OSError: pass
+        if web: method(web,2)
+        if controller: method(controller,2)
+
+    def focus_view(self):
+        # A hidden or closing view refuses the focus. That is not a failure.
+        if not self.controller: return
+        try: method(self.controller,12,(I,),0)
+        except OSError: pass
+
     def tick(self):
         if self.closing: return
         if self.srv.stop.is_set():
             self.closing=True
             self.save_geometry()
-            if self.controller: method(self.controller,24)
+            self.close_view()
             destroy(self.hwnd)
             return
         if not self.web and time.monotonic()>self.ready_by:
@@ -326,7 +343,7 @@ class Host:
                 r=c.cast(b,c.POINTER(w.RECT)).contents
                 bind(user,'SetWindowPos',I,P,P,I,I,I,I,U)(h,None,r.left,r.top,r.right-r.left,r.bottom-r.top,0x14)
                 return 0
-            if msg==7 and self.controller: method(self.controller,12,(I,),0)
+            if msg==7: self.focus_view()
             if msg==0x16 and a: self.save_geometry()
         except Exception as exc:
             self.error=exc
@@ -403,9 +420,7 @@ class Host:
             self.srv.stop.set()
             if self.tray_ok: notify(2,REF(self.tray))
             self.tray_ok=False
-            if self.web: method(self.web,2)
-            if self.controller:
-                if not self.closing: method(self.controller,24)
-                method(self.controller,2)
-            if self.hwnd and not self.closing: destroy(self.hwnd)
+            closed=self.closing
+            self.close_view()
+            if self.hwnd and not closed: destroy(self.hwnd)
             ole.CoUninitialize()

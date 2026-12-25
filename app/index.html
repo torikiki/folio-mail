@@ -249,6 +249,12 @@ body.light{color-scheme:light;--a:#5045ab;--accent:83,70,181;--bg:#fff;--bar:#f8
 .reviewCard{margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:10px;background:var(--bar);overflow-wrap:anywhere;line-height:1.55}
 .reviewCard blockquote{margin:10px 0;padding-left:12px;border-left:2px solid var(--a);color:var(--muted)}
 .reviewCard b{display:block;margin:6px 0}
+.followTools .flex{flex-wrap:nowrap}.smartTools>.flex+.meta+.flex{flex-wrap:wrap;gap:6px;margin-top:8px}.smartTools span[title]{overflow-wrap:anywhere;line-height:1.4}
+.smartAnswer{white-space:pre-wrap;line-height:1.5;margin-top:10px;max-height:34vh;overflow:auto;overflow-wrap:anywhere}.smartAnswer button{display:inline;color:var(--a);padding:0 1px}
+.reviewStatus{overflow-wrap:anywhere}
+#sure{display:none;position:fixed;inset:0;z-index:40;background:#05060940}
+#sure>section{position:absolute;width:max-content;max-width:min(380px,calc(100vw - 16px));padding:14px 16px;border:1px solid #3a3b44;background:var(--pop);border-radius:10px;box-shadow:0 16px 48px #0008}
+#sure p{white-space:pre-line;overflow-wrap:anywhere;line-height:1.5;margin:0 0 14px;max-height:55vh;overflow:auto}#sure .flex{gap:8px}
 .followTools>.primary,.followTools>.secondary{margin-top:8px}
 .dueField{display:flex;align-items:center;gap:10px;margin:10px 0}.dueField input{width:auto}
 .dueTag,.dueBadge,.hintBadge{font-size:10.5px;font-weight:550;white-space:nowrap;flex-shrink:0;border-radius:4px;padding:1px 5px;background:var(--active);color:var(--text)}
@@ -307,7 +313,7 @@ body .entry.chosen :is(.snippet,time,.threadnum){color:var(--selected-detail)}
 </header>
 <nav></nav><aside></aside><main></main><section id="extra"></section>
 <div class="handle h1" data-drag="nav"></div><div class="handle h2" data-drag="list"></div></div>
-<div id="shade"></div><div id="menu"></div><div id="toast" role="status"></div><input id="transferFile" hidden type="file" accept=".json,application/json"><input hidden id="upload" type="file" multiple>
+<div id="shade"></div><div id="menu"></div><div id="sure"></div><div id="toast" role="status"></div><input id="transferFile" hidden type="file" accept=".json,application/json"><input hidden id="upload" type="file" multiple>
 <input hidden type="file" id="eml" multiple accept=".eml,message/rfc822"><input type="file" id="ics" hidden accept=".ics"><script src="/ui.js"></script></body></html>
 
 <!--

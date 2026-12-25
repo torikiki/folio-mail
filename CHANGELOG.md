@@ -1,5 +1,14 @@
 # Changelog
 
+## Folio 0.15.1 · 25 December 2026
+
+- AI Smart Views open in the mail list, like any other view. Summaries link to their emails.
+- Choose how many days Review with AI looks back. The default is 14. There is no longer a limit
+  of eight conversations, and you can stop and continue.
+- One unusable AI answer no longer stops a review.
+- Confirmations appear in a small window next to your click instead of a browser dialog.
+- Quit without the "could not start or lost its desktop window" error.
+
 ## Folio 0.15.0 · 25 December 2026
 
 - Follow-ups can have a due date. Overdue items come first, and the desktop app sends one count-only reminder a day.

@@ -66,8 +66,8 @@ def validate(reply, target, messages):
 def review(store,p):
     cfg=store.get('settings',{})
     model=cfg.get('model','')
-    check(isinstance(model,str) and re.fullmatch(r'[\w./:-]{1,120}',model) and 'cloud' not in model.lower(),
-          'Choose an installed local model in Settings → Local AI.')
+    if not (isinstance(model,str) and re.fullmatch(r'[\w./:-]{1,120}',model) and 'cloud' not in model.lower()):
+        raise Unavailable('Choose an installed local model in Settings → Local AI.')
     ids=p.get('ids')
     check(type(ids)==list and 1<=len(ids)<=5 and all(type(i)==int and i>0 for i in ids)
           and len(set(ids))==len(ids),'Invalid conversation selection.')

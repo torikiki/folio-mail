@@ -9,8 +9,9 @@ function node(k){return nodes[k]??=stub()}
 const env={location:{hash:''},sessionStorage:{getItem(){}},innerWidth:1350,innerHeight:900,window:{},
  document:{body:stub(),documentElement:stub(),querySelector:node,querySelectorAll:()=>[],addEventListener:(k,fn)=>handlers[k]=fn},
  fetch:async(_,init)=>{requests.push(JSON.parse(init.body));return {ok:true,json:async()=>({result:true})}},
- confirm:()=>true,setTimeout(){},clearTimeout(){},console}
-const ui=fs.readFileSync(path.join(__dirname,'../app/ui.js'),'utf8')
+ setTimeout(){},clearTimeout(){},console}
+// This DOM has no layout. Answer yes here. interface.cjs uses the real confirmation.
+const ui=fs.readFileSync(path.join(__dirname,'../app/ui.js'),'utf8').replace('function ask(','const ask=async()=>true;function realAsk(')
 vm.runInNewContext(ui.slice(0,ui.lastIndexOf('start().catch('))+`
  globalThis.test={hydrate,render,action,replyAllCc,ids:()=>Array.from(picked),getSel:()=>sel,drain:()=>pending}
 })()`,env)
