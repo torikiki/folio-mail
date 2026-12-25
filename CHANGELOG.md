@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## Folio 0.15.0 · 25 December 2026
 
 - Follow-ups can have a due date. Overdue items come first, and the desktop app sends one count-only reminder a day.
 - Optional background checks with a local Ollama model suggest follow-ups and due dates from new mail. They are off by default and change nothing without approval.
