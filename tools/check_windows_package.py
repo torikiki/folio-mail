@@ -102,6 +102,19 @@ def smoke(root, profile):
         except subprocess.TimeoutExpired: proc.kill(); proc.wait()
 
 
+def quit_cleanly(root, directory):
+    """Quit from Settings and from the tray menu. Neither may end in the error dialog."""
+    failed = []
+    for way in ('settings', 'tray'):
+        profile = directory / ('quit-' + way)
+        profile.mkdir()
+        script = Path(__file__).resolve().with_name('check_windows_quit.py')
+        result = subprocess.run([str(root / 'runtime/python.exe'), '-B', str(script), way, str(root)], cwd=root,
+                                env=dict(os.environ, LOCALAPPDATA=str(profile)), timeout=150, check=False)
+        if result.returncode: failed.append(way)
+    require(not failed, 'Folio reported an error after quitting from: ' + ', '.join(failed))
+
+
 def main():
     require(sys.platform == 'win32' and sys.maxsize > 2**32, 'Run on Windows x64')
     archive_path = Path(sys.argv[1]).resolve()
@@ -113,6 +126,7 @@ def main():
         root = directory / archive_path.stem
         inspect_package(root)
         smoke(root, directory / 'profile')
+        quit_cleanly(root, directory)
 
 
 if __name__ == '__main__':
