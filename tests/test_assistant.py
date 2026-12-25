@@ -144,6 +144,15 @@ class Background(unittest.TestCase):
         self.assertEqual((info['pending'],info['checked'],info['failed']),([],[],1))
         self.assertEqual(self.work(),[])
 
+    def test_manual_review_continues_after_a_bad_answer(self):
+        i=self.add()
+        p=dict(id=i,ids=[i])
+        with patch.object(review,'post',side_effect=[META,reply('open','Not in the message')]):
+            self.assertEqual(folio.dispatch(self.store,'reviewFollow',p)['status'],'failed')
+        self.assertEqual(assistant.info(self.store)['failed'],1)
+        with patch.object(review,'post',side_effect=review.Unavailable('Cannot reach local Ollama.')):
+            with self.assertRaises(engine.Problem): folio.dispatch(self.store,'reviewFollow',p)
+
     def test_loop_survives_errors(self):
         stop=threading.Event()
         calls=[]

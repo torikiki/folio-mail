@@ -24,8 +24,13 @@ def handle(store,op,p):
         return mail_sync.review(store)
     if op=='reviewFollow':
         import assistant
-        from review import review
-        result=review(store,p)
+        from review import review,Unavailable
+        try: result=review(store,p)
+        except Unavailable: raise
+        except Problem as e:
+            # One unusable answer must not stop a longer review.
+            assistant.save(store,p['id'],p['ids'],None,True,None)
+            return dict(status='failed',reason=str(e))
         assistant.save(store,p['id'],p['ids'],result)
         return result
     if op=='assistant':
@@ -180,7 +185,7 @@ def run(*, test_profile=False, desktop_mode=False, tray=False):
         backup_check=time.monotonic()-3580
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         url='http://'+srv.addr+'/#'+srv.key
-        print('Folio 0.15.0  |  Local mail engine running. Keep this window open.')
+        print('Folio 0.15.1  |  Local mail engine running. Keep this window open.')
         print('Use Settings > Quit Folio when finished. Ctrl+C also stops the server.')
         try:
             if desktop_mode:

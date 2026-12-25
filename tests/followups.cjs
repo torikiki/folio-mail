@@ -61,14 +61,21 @@ async function run(){
   }
   return originalFetch(u,o)
  }
+ const now=Math.floor(Date.now()/1000)
  function aiLoad(){
   w.test.hydrate({settings:{model:'qwen3.5:9b'},accounts:[{id:1,address:common.recipients,name:'Work'}],
-   messages:[sent(3,{refs:ref(1),folder:'Archive'}),mail(1)]})
+   messages:[sent(3,{refs:ref(1),folder:'Archive',stamp:now}),mail(1,{stamp:now-3*86400}),mail(4,{title:'Older',stamp:now-20*86400})]})
  }
  const tick=()=>new Promise(r=>setTimeout(r,10))
  aiLoad()
  view(needs)
- click('[data-act="reviewStart"]');click('[data-act="reviewRun:recent"]');await tick()
+ click('[data-act="reviewStart"]')
+ const days=n=>{$('#reviewDays').value=n;$('#reviewDays').dispatchEvent(new w.Event('input'))}
+ assert.equal($('#reviewDays').value,'14')
+ assert.equal($('[data-act="reviewRun:recent"]').textContent,'Review 1')
+ days(30);assert.equal($('[data-act="reviewRun:recent"]').textContent,'Review 2')
+ for(const bad of ['','0','400','2.5']){days(bad);assert($('[data-act="reviewRun:recent"]').disabled,bad)}
+ days(14);click('[data-act="reviewRun:recent"]');await tick()
  assert.deepEqual(requests.at(-1),{opName:'reviewFollow',id:1,ids:[1,3]})
  assert.equal($('.reviewCard img'),null)
  assert.deepEqual(ids(),[],'analysis alone may never add mail')
@@ -124,7 +131,7 @@ async function run(){
  assert.deepEqual(requests.at(-1).values,{needs:false,dismissed:true,due:''})
  // Suggestions wait for a decision. Nothing is added before that.
  w.test.hydrate({settings:{model:'qwen3.5:9b'},accounts:[{id:1,address:common.recipients,name:'Work'}],
-  messages:[mail(3),mail(2,{needs:true}),mail(1)]})
+  messages:[mail(3,{stamp:now-10}),mail(2,{needs:true,stamp:now-20}),mail(1,{stamp:now-30})]})
  view(needs)
  assert($('[data-act="autoReviewOn"]'),'automatic checks are opt-in')
  background={state:'idle',left:0,error:'',failed:0,checked:[1,2,3],pending:[
@@ -149,7 +156,24 @@ async function run(){
  click('[data-act="close"]')
  // Mail that was already checked is not reviewed again unless asked.
  click('[data-act="reviewStart"]')
- assert(!$('[data-act="reviewRun:recent"]'));assert($('[data-act="reviewRun:again"]'));click('[data-act="close"]')
+ $('#reviewDays').value='365';$('#reviewDays').dispatchEvent(new w.Event('input'))
+ assert($('[data-act="reviewRun:recent"]').disabled);assert.match($('#reviewInfo').textContent,/already checked/)
+ $('#reviewAgain').click();assert(!$('[data-act="reviewRun:recent"]').disabled);click('[data-act="close"]')
+ // A longer review has no limit of eight, can be stopped, and survives an unusable answer.
+ background=false
+ w.test.hydrate({settings:{model:'qwen3.5:9b'},accounts:[{id:1,address:common.recipients,name:'Work'}],
+  messages:Array.from({length:12},(_,i)=>mail(200+i,{stamp:now-i*60,title:'Item '+i}))})
+ view(needs);click('[data-act="reviewStart"]')
+ const reviews=()=>requests.filter(r=>r.opName==='reviewFollow'&&r.id>=200).length
+ ai={status:'failed',reason:'Unusable'}
+ click('[data-act="reviewRun:recent"]');click('[data-act="reviewStop"]');await tick()
+ assert.equal(reviews(),1)
+ ai={status:'open',reason:'Reply',quote:'Review?'}
+ click('[data-act="reviewRun:more"]');await tick();await tick()
+ assert.equal(reviews(),12)
+ assert.equal(w.document.querySelectorAll('.reviewCard').length,11)
+ assert(!$('#reviewControl button'));assert.equal($('.reviewStatus').textContent,'12 reviewed · 11 suggested changes · 1 could not be checked')
+ click('[data-act="close"]')
  assert.deepEqual(errors,[])
  console.log('Explicit tracking, AI review and approval, single and bulk dismissal, keyboard and undo passed')
 }

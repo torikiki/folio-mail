@@ -11,7 +11,7 @@ async function test(line){
  const dom=new JSDOM(fs.readFileSync(path.join(app,'index.html'),'utf8'),{url:url+'/#'+key,runScripts:'outside-only'})
  const w=dom.window,errors=[]
  w.HTMLElement.prototype.scrollIntoView=()=>{}
- w.confirm=()=>true
+ w.confirm=()=>{throw Error('Browser dialog used')}
  w.addEventListener('error',e=>errors.push(String(e.error)))
  w.fetch=async (u,o)=>{assert.equal(u,'/api');count++;return fetch(url+u,{...o,headers:{...o.headers,Origin:url}})}
  const post=async data=>(await (await w.fetch('/api',{method:'POST',headers:{'X-Folio':key,'Content-Type':'application/json'},body:JSON.stringify(data)})).json()).result
@@ -75,7 +75,10 @@ async function test(line){
  assert.equal($('nav [data-group=sections]').dataset.side,'ai')
  context('view:Drafts','up')
  assert.equal($('nav [data-group=mail]').dataset.side,'view:Drafts')
+ const answer=async yes=>{assert($('#sure [role=alertdialog]'));$('#sure '+(yes?'.primary':'.secondary')).click();await wait(0)}
  context('starter:Order requests','delete')
+ assert($('[data-side="starter:Order requests"]'),'nothing happens before the answer')
+ await answer(true)
  assert(!$('[data-side="starter:Order requests"]'))
  context('ai','restore')
  assert($('[data-side="starter:Order requests"]'))
@@ -85,13 +88,18 @@ async function test(line){
  click('smartSave')
  $('#viewForm input').value='My contacts'
  $('#viewForm').dispatchEvent(new w.Event('submit',{cancelable:true}))
- click('close')
+ // A saved view opens in the list, not in a dialog.
+ assert(!$('.modal'))
+ assert.equal($('aside h2').textContent,'My contacts')
+ await waitFor(()=>/0 contacts/.test($('.smartTools').textContent))
  context('saved:My contacts','pin')
- w.confirm=()=>false
  context('saved:My contacts','delete')
+ // Keys answer the question and never reach the mailbox.
+ w.document.activeElement.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait(0)
+ assert(!$('#sure section'))
  assert($('[data-side="saved:My contacts"]'))
- w.confirm=()=>true
- context('saved:My contacts','delete')
+ context('saved:My contacts','delete');await answer(true)
+ assert.equal($('aside h2').textContent,'Inbox')
  assert(!$('[data-side="saved:My contacts"]'))
  await w.drain()
  const saved=await post({opName:'state'})
@@ -155,7 +163,7 @@ async function test(line){
  $('#title').value='Autumn';$('#body').textContent='Test';click('save')
  await waitFor(()=>$('.entry')&&$('h1')?.textContent==='Autumn')
  assert.equal((await post({opName:'state'})).messages[0].folder,'Drafts')
- click('edit');click('discard');await waitFor(()=>!$('.modal')&&!$('.entry'))
+ click('edit');click('discard');await waitFor(()=>$('#sure section'));await answer(true);await waitFor(()=>!$('.modal')&&!$('.entry'))
  const raw='From: User <person@example.test>\r\nMessage-ID: <test@example.test>\r\nTo: me@demo.test\r\nSubject: <b>News</b>\r\n\r\nReview? <script>bad</script>'
  await post({opName:'import',data:Buffer.from(raw).toString('base64')})
  await post({opName:'import',data:Buffer.from(raw.replace('User','Person').replace('test@example.test','b@example.test').replace('Subject: ','Subject: Re: ')).toString('base64')})
@@ -242,7 +250,16 @@ async function test(line){
  assert.equal(t.document.querySelectorAll('.askHit').length,1)
  act('contactFilter:all')
  assert.equal(t.document.querySelectorAll('.askHit').length,2)
- act('close')
+ // Save the question. It opens as a view with its emails in the main list.
+ act('smartSave')
+ sel('#viewForm').dispatchEvent(new t.Event('submit',{cancelable:true}))
+ assert(!sel('.modal'))
+ await waitFor(()=>t.document.querySelectorAll('aside .entry').length===2)
+ assert(sel('nav .navrow.on[data-act^="smartRun:"]'))
+ assert(/^Contact/.test(sel('main h1').textContent))
+ act('smartPerson:0');assert.equal(t.document.querySelectorAll('aside .entry').length,1)
+ act('smartPerson:0');assert.equal(t.document.querySelectorAll('aside .entry').length,2)
+ sel('aside .entry').click();assert.equal(t.document.querySelectorAll('aside .entry').length,2)
  // A row check must not open the message or enqueue any IMAP actions.
  act('view:Needs attention')
  assert(!sel('aside .dismissRow'))

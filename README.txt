@@ -1,4 +1,4 @@
-Folio 0.15.0 · Windows x64 · 25 December 2026
+Folio 0.15.1 · Windows x64 · 25 December 2026
 
 First launch
 
@@ -69,12 +69,13 @@ is announced with the new mail notifications.
 Optional AI review
 
 Set an installed local Ollama model under Settings > Local AI. An example
-is qwen3.5:9b. In either follow-up list, choose Review with AI, then review
-recent mail or check tracked items. You can also right-click a single email.
-Folio uses the selected account scope and reviews up to eight conversations
-at a time, in sequence. Review next continues to older mail. Closing stops
-further checks after the current request. Mail that was already checked is
-left out unless you choose to check it again.
+is qwen3.5:9b. In either follow-up list, choose Review with AI and how many
+days to look back (14 by default), or check tracked items. You can also
+right-click a single email.
+Folio uses the selected account scope and reviews one conversation at a
+time, newest first. You can stop and continue. Closing stops further checks
+after the current request and keeps the suggestions already found. Mail that
+was already checked is left out unless you choose to check it again.
 
 Automatic suggestions are off by default. Turn on the background check in
 Settings > Local AI or in a follow-up list. Folio then reviews Inbox and

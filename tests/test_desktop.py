@@ -82,6 +82,30 @@ class Desktop(unittest.TestCase):
         with self.assertRaises(folio.Problem):d.option(store,dict(startup=True))
         d.winreg.CreateKeyEx.assert_not_called()
 
+    def test_quit_ignores_a_closing_view(self):
+        # Closing WebView2 moves the focus back to the window, and the view refuses it.
+        d=fake_host()
+        with tempfile.TemporaryDirectory() as tmp:
+            host=d.Host(MagicMock(test_profile=True),Path(tmp),'http://127.0.0.1:8123/',False)
+            host.hwnd,host.controller,host.web,host.tray_ok=1,11,22,True
+            host.srv.stop.is_set.return_value=True
+            calls=[]
+            def method(obj,index,types=(),*args):
+                calls.append((obj,index))
+                if index==24: host.window_proc(1,7,0,0);host.window_proc(1,5,0,0)
+                if index in (12,24): raise OSError('Windows error 0x8007139F')
+            with patch.object(d,'method',method),patch.object(d,'destroy') as destroy:
+                host.window_proc(1,0x113,d.TIMER,0)
+                host.window_proc(1,7,0,0)
+                host.close_view()
+                destroy.assert_called_once_with(1)
+            self.assertIsNone(host.error)
+            self.assertEqual(calls,[(11,24),(22,2),(11,2)])
+        # A hidden window can also refuse the focus while Folio keeps running.
+        host.closing,host.controller=False,11
+        with patch.object(d,'method',side_effect=OSError): host.window_proc(1,7,0,0)
+        self.assertIsNone(host.error)
+
     def test_geometry_and_tray(self):
         d=fake_host()
         with tempfile.TemporaryDirectory() as tmp:
