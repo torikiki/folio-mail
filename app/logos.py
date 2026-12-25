@@ -8,6 +8,7 @@ from http.client import HTTPSConnection, HTTPException
 from urllib.parse import urljoin, urlsplit
 from engine import check, encoded, tls
 
+PORT = 443
 BUDGET = 8              # Seconds for one website, all requests together.
 PAGE = 256*1024
 IMAGE = 160*1024
@@ -42,9 +43,15 @@ def public(host):
     raise OSError('No public address.')
 
 class Connection(HTTPSConnection):
+    line=None
     def connect(self):
-        self.sock=socket.create_connection((public(self.host),443),self.timeout)
-        self.sock=self._context.wrap_socket(self.sock,server_hostname=self.host)
+        self.sock=socket.create_connection((public(self.host),PORT),self.timeout)
+        self.sock=self.line=self._context.wrap_socket(self.sock,server_hostname=self.host)
+    def cut(self):
+        # The response keeps its own reference, so closing the socket would not end a slow read.
+        try:
+            if self.line: self.line.shutdown(socket.SHUT_RDWR)
+        except OSError: pass
 
 def get(url,limit,until):
     """Read one HTTPS address, following a few redirects. Returns (final address, content or nothing)."""
@@ -55,7 +62,7 @@ def get(url,limit,until):
         if left<=0: raise TimeoutError()
         conn=Connection(u.hostname,443,context=tls(),timeout=min(4,left))
         # A server that sends one byte at a time must not hold the slot.
-        stop=threading.Timer(left,lambda: conn.sock and conn.sock.close())
+        stop=threading.Timer(left,conn.cut)
         stop.daemon=True
         stop.start()
         try:
@@ -67,6 +74,7 @@ def get(url,limit,until):
             if res.status==429 or res.status>=500: raise OSError('Website busy.')
             if res.status!=200: return url,b''
             data=res.read(limit+1)
+            if time.monotonic()>=until: raise TimeoutError()
             return url,data
         except (AttributeError,ValueError) as e: raise OSError('Connection closed.') from e
         finally:

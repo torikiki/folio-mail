@@ -2,8 +2,8 @@
 const {JSDOM}=require('jsdom'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path'),cp=require('child_process')
 const app=path.resolve(__dirname,'../app')
 const child=cp.spawn(process.env.PYTHON||'python',['-B','-u','-c',[
-'import folio,tempfile','from pathlib import Path','tmp=tempfile.TemporaryDirectory()','s=folio.create(Path(tmp.name))',
-'print(s.addr,s.key,flush=True)','s.serve_forever()'].join('\n')],{cwd:app,stdio:['ignore','pipe','inherit']})
+'import folio,sys,tempfile','from pathlib import Path','tmp=tempfile.TemporaryDirectory()','s=folio.create(Path(tmp.name))',
+'sys.stdout.write(s.addr+" "+s.key+chr(10))','s.serve_forever()'].join('\n')],{cwd:app,stdio:['ignore','pipe','inherit']})
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 let count=0
 async function test(line){
