@@ -9,6 +9,7 @@
 - Archive, Delete and other sorting actions are at the top of an email. Reply, Reply all, Forward and
   Draft reply are at the bottom. Nothing appears twice.
 - The follow-up box is one line.
+- Turn on Company icons in Settings to show website icons next to company mail. Off by default.
 - The sparkle icon marks only buttons that use AI.
 
 ## Folio 0.16.1 · 25 December 2026

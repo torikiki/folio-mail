@@ -33,14 +33,33 @@ const icon=(n,cl='')=>`<svg class="i ${cl}" aria-hidden="true"><use href="#i${n}
 const btn=(n,title,act,cl='')=>`<button title="${esc(title)}" aria-label="${esc(title)}" data-act="${esc(act)}" class="ic ${cl}">${icon(n)}</button>`
 const named=(n,title,act,text,cl='')=>`<button title="${esc(title)}" aria-label="${esc(title)}" data-act="${esc(act)}" class="ic named ${cl}">${icon(n)}<span>${esc(text)}</span></button>`
 const div='<span class="divider"></span>',grow='<span class="grow"></span>'
-const avatar=p=>{let [name,,,co,ic]=team[p],[bg,fg]=palette[team[p][2]];return `<span class="avatar" style="background:${bg};color:${fg}">${ic?icon(ic):esc(initials(name))}</span>`}
+const logos=new Map()
+const avatar=p=>{let [name,,,co,ic]=team[p],[bg,fg]=palette[team[p][2]]
+ const logo=preferences.logos&&co&&logos.get(co.toLowerCase())
+ if(logo)return `<span class="avatar logo ${logo.fill?'fill':''}"><img src="${esc(logo.src)}" alt=""></span>`
+ return `<span ${co?'data-host="'+esc(co.toLowerCase())+'" data-person="'+p+'"':''} class="avatar" style="background:${bg};color:${fg}">${ic?icon(ic):esc(initials(name))}</span>`}
+// Ask only for senders on screen, and never because of junk mail or a search.
+async function loadLogos(){
+ if(mode||!preferences.logos||!preferences.faces||query.value.trim()||folder==='Trash'||/spam|junk|indesiderat/i.test(pretty(folder)))return
+ const wanted=[...new Set(Array.from(document.querySelectorAll('[data-host]'),n=>n.dataset.host))].filter(h=>!logos.has(h))
+ for(const h of wanted)logos.set(h,null)
+ // The server checks the saved setting too, so wait until it is stored.
+ await pending
+ while(wanted.length){
+  const batch=wanted.splice(0,8)
+  try{for(const [host,logo] of Object.entries(await api('logos',{hosts:batch})||{}))logos.set(host,logo)}
+  catch{for(const h of [...batch,...wanted])logos.delete(h);return}
+  if(!preferences.logos)return
+  for(const n of document.querySelectorAll('[data-host]'))if(logos.get(n.dataset.host)&&team[n.dataset.person])n.outerHTML=avatar(+n.dataset.person)
+ }
+}
 const initials=name=>name.split(/\s+/).map(x=>x.match(/[\p{L}\p{N}]/u)?.[0]).filter(Boolean).slice(0,2).join('').toUpperCase()||'?'
 const mark=l=>l?`<span class="label" style="--color:${labels[l]}">${esc(l)}</span>`:''
 const folders={Inbox:'Inbox',Drafts:'FilePenLine',Sent:'Send',Snoozed:'Clock3',Archive:'Archive',Trash:'Trash2'}
 const views={Unread:'Mail','Needs attention':'ListChecks','Waiting for reply':'Hourglass',Flagged:'Flag',People:'Users',Newsletters:'Newspaper',Attachments:'Paperclip'}
 const custom={},modes=['Mail','Calendar','Contacts']
 let folder='Inbox',mode=0,acct=0,sel=0,filter='All mail',reverse=false,visible=[],expanded=new Set(),brief=false,toastTimer,activeDraft=null,src=null,month=new Date().getMonth(),year=new Date().getFullYear()
-let preferences={theme:'Dark',density:'Compact',size:'Small',faces:true,autoImages:false}
+let preferences={theme:'Dark',density:'Compact',size:'Small',faces:true,autoImages:false,logos:false}
 
 function apply(){
  document.body.classList.toggle('light',preferences.theme==='Light')
@@ -581,6 +600,7 @@ function render(reset=false){
  mail.sort((a,b)=>b.stamp-a.stamp||b.id-a.id)
  root.classList.toggle('other',!!mode);navigation()
  if(mode)extra();else{list(reset);reader()}
+ loadLogos().catch(failure)
 }
 function change(k,keep=false){
  mode=0;folder=k;brief=false;expanded.clear();filter='All mail';reverse=false
@@ -690,6 +710,8 @@ async function backups(manual=false){
 function settings(){
  const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}">${v}</button>`).join('')
  modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div>${desktopMode?button('Desktop settings','desktop'):''}<div class="section">Theme</div><div class="flex">${choices('theme',['Dark','Light'])}</div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button>
+ <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
+ <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
  <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.17.0 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
@@ -1352,7 +1374,7 @@ function hydrate(state){
   const to=m.out?splitAddresses(m.recipients||''):[]
   const addr=m.out?(to.length===1?bareAddress(to[0]):m.recipients):m.address,key=addr.toLowerCase()
   const who=m.out?(recipientName(m.recipients)||'No recipient'):m.name
-  if(!people.has(key))people.set(key,team.push([who,addr,people.size%palette.length,addr.split('@')[1]||''])-1)
+  if(!people.has(key))people.set(key,team.push([who,addr,people.size%palette.length,to.length>1?'':addr.split('@')[1]||''])-1)
   m.p=people.get(key)
   // Prefer a real name over a bare address, whichever message has it.
   if(who&&team[m.p][0].toLowerCase()===key)team[m.p][0]=who
@@ -2373,6 +2395,7 @@ function handleLive(k,v,el,m){
   })())
   break
  case 'previewSig':previewSignature();break
+ case 'logos':preferences.logos=!preferences.logos;logos.clear();persist();render();settings();break
  case 'autoImages':{
   preferences.autoImages=!preferences.autoImages
   loadedImages.clear();persist()

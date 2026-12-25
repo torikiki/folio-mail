@@ -72,6 +72,9 @@ def handle(store,op,p):
     if op=='sync': return start_sync(store,p['ids'])
     if op=='progress': return store.progress.snapshot()
     if op=='fetch': return fetch_body(store,int(p['id']))
+    if op=='logos':
+        import logos
+        return logos.logos(store,p['hosts'])
     if op=='original': return original(store,int(p['id']))
     if op=='patchMany': return store.update_many(p['ids'],p['values'])
     if op=='patch': return store.update(int(p['id']),p['values'])

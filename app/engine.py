@@ -198,6 +198,8 @@ class Store:
         watcher.setup(self)
         import assistant
         assistant.setup(self)
+        import logos
+        logos.setup(self)
         self.search_lock=threading.Lock()
         self.people_lock=threading.Lock()
         self.search_index=None

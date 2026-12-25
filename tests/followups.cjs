@@ -208,6 +208,22 @@ async function run(){
  assert.deepEqual(Array.from(w.document.querySelectorAll('aside .avatar'),n=>n.textContent),['VA','S1','B'].map((x,i)=>i===1?'S1':x))
  assert.match($('aside .entry time').textContent,/^\d\d:\d\d$/)
  view(today);assert.match($('aside .entry time').textContent,/^\w{3} \d{1,2} \w{3}/)
+ // Company icons are asked for only after they are turned on, and never for trash.
+ assert(!requests.some(r=>r.opName==='logos'))
+ const plainFetch=w.fetch,pixel='data:image/png;base64,iVBORw0KGgo='
+ w.fetch=async(u,o)=>{
+  const r=JSON.parse(o.body)
+  if(r.opName!=='logos')return plainFetch(u,o)
+  requests.push(r)
+  return {ok:true,json:async()=>({result:Object.fromEntries(r.hosts.map(h=>[h,h==='shop.example.test'?{src:pixel,fill:true}:null]))})}
+ }
+ view('Trash');click('#settings button');click('[data-act="logos"]');click('[data-act="close"]');await new Promise(r=>setTimeout(r))
+ assert(!requests.some(r=>r.opName==='logos'))
+ view('Sent');await new Promise(r=>setTimeout(r,5))
+ assert.deepEqual(requests.filter(r=>r.opName==='logos').map(r=>r.hosts.sort()),[['example.test','shop.example.test']])
+ assert.equal($('aside .avatar.logo img').getAttribute('src'),pixel);assert.equal(w.document.querySelectorAll('aside .avatar.logo').length,1)
+ view('Inbox');view('Sent');await new Promise(r=>setTimeout(r,5));assert.equal(requests.filter(r=>r.opName==='logos').length,1,'asked once')
+ click('#settings button');click('[data-act="logos"]');click('[data-act="close"]');assert(!$('.avatar.logo'));w.fetch=plainFetch
  // Follow-ups lead the sidebar. Less used views fold away, and the open one stays visible.
  assert.deepEqual(Array.from(w.document.querySelectorAll('nav [data-group=follow]'),n=>n.dataset.side),['view:follow:today','view:Needs attention','view:Waiting for reply'])
  assert(!$('nav [data-act="view:People"]'));w.test.change('Flagged');assert($('nav [data-act="view:Flagged"]'))
