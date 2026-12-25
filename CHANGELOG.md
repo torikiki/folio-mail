@@ -1,5 +1,14 @@
 # Changelog
 
+## Folio 0.16.1 · 25 December 2026
+
+- Show newsletters and other designed mail with their own fonts, colours and layout. Scripts stay
+  off, and external images stay blocked until you allow them.
+- Switch one message between Original design and Simple view in More actions.
+- View, copy or save the source of an email with the </> button.
+- Hide the invisible preview line that newsletters put at the top.
+- Stay in All accounts after importing .eml files.
+
 ## Folio 0.16.0 · 25 December 2026
 
 - Open Today at the top of the sidebar for overdue and due items, replies that arrived, requests

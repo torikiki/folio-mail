@@ -1,4 +1,4 @@
-Folio 0.16.0 · Windows x64 · 25 December 2026
+Folio 0.16.1 · Windows x64 · 25 December 2026
 
 First launch
 
@@ -29,6 +29,12 @@ Folio blocks external HTTPS images until you choose Load external images
 in a message. These requests can reveal when you open mail. In Settings,
 turn on Load external images automatically to load them whenever you
 open a message.
+
+Newsletters appear with their original design on a light page. More
+actions > Simple view shows one message in the Folio style instead.
+
+The </> button above a message shows its source. HTML is the page itself.
+Full message adds the headers and is read from your mail server.
 
 Desktop controls
 

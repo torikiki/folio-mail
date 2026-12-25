@@ -199,6 +199,29 @@ async function run(){
  await w.test.refreshAssist();view(needs);click('[data-act="suggestions"]')
  assert.match($('.reviewCard').textContent,/You promised/);click('[data-act="reviewApply:30"]');await w.test.drain()
  assert.deepEqual(requests.at(-1).values,{promise:true,dismissed:false,due:day(1)});click('[data-act="close"]')
+ // Newsletters keep their design in a sealed frame. Personal mail keeps the Folio look.
+ const design='<html><head><style>.a{color:red}@media (max-width:480px){.a{width:100%}}</style><meta http-equiv="refresh" content="0;url=https://evil.example.test"><script>top.bad=1</script></head><body bgcolor="#eeeeee" onload="top.bad=2"><div style="display:none">Hidden preview</div><table><tr><td><table><tr><td class="a" style="background-color:#123456">News <a href="https://shop.example.test/x" target="_top">Shop</a><a href="javascript:top.bad=3">Bad</a><img src="https://img.example.test/a.png" srcset="https://img.example.test/b.png 2x" alt="Hero"></td></tr></table></td></tr></table></body></html>'
+ w.test.hydrate({settings:{model:'qwen3.5:9b'},accounts:[{id:2,address:common.recipients,name:'Work',smtp:'x'}],messages:[
+  mail(41,{title:'News',rich:design,acct:2,stamp:now}),mail(40,{title:'Hello',rich:'<p>Hi <b>there</b></p><div style="display:none">Hidden preview</div>',acct:2,stamp:now-9})]})
+ view('Inbox');click('[data-act="read:40"]')
+ assert(!$('.mailFrame'));assert.equal($('.copy.rich').textContent.trim(),'Hi there')
+ click('[data-act="read:41"]')
+ const frame=()=>new w.DOMParser().parseFromString($('.mailFrame').getAttribute('srcdoc'),'text/html')
+ let inside=frame()
+ assert.equal($('.mailFrame').getAttribute('sandbox'),'allow-same-origin','scripts stay off')
+ assert.equal(inside.querySelectorAll('script,[onload],[srcset],meta[http-equiv=refresh]').length,0)
+ assert.match(inside.querySelector('style~style').textContent,/color:red/);assert.equal(inside.body.getAttribute('bgcolor'),'#eeeeee')
+ assert.deepEqual(Array.from(inside.querySelectorAll('a'),a=>[a.getAttribute('href'),a.getAttribute('target')]),[['https://shop.example.test/x','_blank'],[null,null]])
+ const policy=()=>frame().querySelector('meta[http-equiv=Content-Security-Policy]').content
+ assert.match(policy(),/default-src 'none'.*img-src data:$/);assert(!inside.querySelector('img').hasAttribute('src'))
+ click('.showImages');assert.match(policy(),/img-src data: https:$/)
+ assert.equal(frame().querySelector('img').getAttribute('src'),'https://img.example.test/a.png');assert(!$('.showImages'))
+ click('main [data-act="more"]');click('#menu [data-act="design"]');assert(!$('.mailFrame'));assert.doesNotMatch($('.copy.rich').textContent,/Hidden/)
+ click('main [data-act="more"]');click('#menu [data-act="design"]');assert($('.mailFrame'))
+ // The source is shown as text, never as a page.
+ click('.info [data-act="source:41"]');await new Promise(r=>setTimeout(r))
+ assert.equal($('.sourceText').textContent,design);assert.equal($('.sourceText').children.length,0)
+ click('[data-act="close"]')
  // Local is storage for imports, not a mailbox to choose or send from.
  click('[data-act="accounts"]')
  assert.deepEqual(Array.from(w.document.querySelectorAll('#menu [data-act^="account:"]'),n=>n.dataset.act),['account:0','account:2'])

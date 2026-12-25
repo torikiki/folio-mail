@@ -4,13 +4,13 @@ Folio is a Windows email client with a local SQLite mailbox and optional AI assi
 
 ![Folio reading a fictional message about exhibition posters, with the inbox and follow-up views on the left](docs/inbox.png)
 
-**Folio 0.16.0** opens in a native Windows window using WebView2. Track follow-ups with due dates, or let a local model suggest them for your approval. The browser launchers remain available.
+**Folio 0.16.1** opens in a native Windows window using WebView2. Track follow-ups with due dates, or let a local model suggest them for your approval. The browser launchers remain available.
 
 [Windows guide](README.txt) · [Feature notes](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 ## Try it on Windows
 
-1. **[Windows x64 releases](https://github.com/torikiki/folio-mail/releases)**. Download the Folio 0.16.0 Windows ZIP from the release assets. The automatically generated source archives omit the portable runtime.
+1. **[Windows x64 releases](https://github.com/torikiki/folio-mail/releases)**. Download the Folio 0.16.1 Windows ZIP from the release assets. The automatically generated source archives omit the portable runtime.
 2. Extract the entire archive. Start **Start Folio Test.cmd** and check for **Folio TEST**. Import a fictional EML file. The test profile persists between sessions and can still access the network.
 3. Try **Ctrl+Shift+K** to find a contact in English or Italian. Select a follow-up and press **D** to dismiss it locally. Undo is available for eight seconds.
 4. Choose **Settings → Quit Folio** before switching versions. Back up your regular profile before using **Start Folio.cmd**. Use the test profile before connecting a live mailbox.
@@ -20,6 +20,8 @@ Folio is a Windows email client with a local SQLite mailbox and optional AI assi
 **Settings → Accounts** separates your private account label from the optional **From name** sent to recipients. Leaving From name blank sends just the address. Use **Back** to return to the parent settings page.
 
 External HTTPS images stay blocked until you choose **Load external images** in a message, because image requests can reveal when you open mail. Turn on **Load external images automatically** in Settings to load them whenever you open a message.
+
+Newsletters keep their original design. Use **</>** above a message to view, copy or save its source.
 
 - Connect IMAP accounts, send over SMTP, import EML files and search cached mail.
 - Opt in to two-way sync for flags, read state and folder moves. Server draft copies have a separate switch.

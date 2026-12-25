@@ -249,6 +249,11 @@ class MailServer(unittest.TestCase):
                     self.assertEqual(len(messages),1);self.assertEqual(messages[0]['partial'],3*MIB)
                     fetch_body(store,messages[0]['id'])
                     self.assertEqual(store.snapshot()['messages'][0]['body'],'Hi Sam!')
+                    # The source view reads the untouched message without changing the cache.
+                    self.assertEqual(engine.decoded(engine.original(store,messages[0]['id'])),msg)
+                    imported=store.ingest(msg)
+                    with self.assertRaises(Problem): engine.original(store,imported)
+                    with store.db() as c: c.execute('delete from message where id=?',(imported,))
                     incoming.uids=b''
                     sync(store,i)
                     self.assertEqual(store.snapshot()['messages'],[])
