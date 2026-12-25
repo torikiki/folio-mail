@@ -290,7 +290,7 @@ class Store:
         return self.update_many([i],values)
     def update_many(self,ids,values):
         check(isinstance(ids,list) and ids and all(type(i) is int and i>0 for i in ids),'Invalid message selection.')
-        patch={k:v for k,v in values.items() if k in ('flag','folder','unread','wakeAt','needs','label','pin','muted','trackReply','dismissed','due')}
+        patch={k:v for k,v in values.items() if k in ('flag','folder','unread','wakeAt','needs','promise','label','pin','muted','trackReply','dismissed','due')}
         if 'due' in patch:
             import reminders
             patch['due']=reminders.clean(patch['due'])

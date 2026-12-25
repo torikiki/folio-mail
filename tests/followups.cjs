@@ -174,6 +174,35 @@ async function run(){
  assert.equal(w.document.querySelectorAll('.reviewCard').length,11)
  assert(!$('#reviewControl button'));assert.equal($('.reviewStatus').textContent,'12 reviewed · 11 suggested changes · 1 could not be checked')
  click('[data-act="close"]')
+ // Today lists what needs a look now, in order, across both directions.
+ const today='follow:today',old=now-5*86400
+ w.test.hydrate({settings:{model:'qwen3.5:9b'},accounts:[{id:1,address:'',name:'Local'},{id:2,address:common.recipients,name:'Work',smtp:'x'}],messages:[
+  sent(20,{title:'New topic',trackReply:true,stamp:now-60}),mail(19,{needs:true,due:day(5),stamp:now-70}),mail(18,{needs:true,stamp:now-80}),
+  mail(17,{refs:['<m12@example.test>'],stamp:now-90}),sent(16,{promise:true,due:day(-1),stamp:now-100}),mail(15,{needs:true,due:day(),stamp:now-110}),
+  sent(14,{trackReply:true,due:day(1),stamp:now-120}),sent(13,{trackReply:true,stamp:old}),sent(12,{trackReply:true,stamp:old-1}),mail(11,{stamp:old-2})
+ ].map(m=>({...m,acct:2}))})
+ assert.deepEqual(view(today),[16,15,14,12,18,13])
+ assert.deepEqual(Array.from(w.document.querySelectorAll('aside .group'),n=>n.textContent),['Overdue','Due today','Due tomorrow','They replied','To do · no due date','No reply after 3 days'])
+ assert.equal($('aside h2').textContent,'Today');assert.match($('.followTools').textContent,/1 overdue · 1 due today · 1 due later/)
+ assert(view(needs).includes(16),'a promise is something to do');assert(!view(waiting).includes(16))
+ // A promise can be added by hand and is cleared like any other follow-up.
+ view(today);click('[data-act="dismiss:15"]');assert(!ids().includes(15));await w.test.drain()
+ click('[data-act="read:16"]');view('Sent');click('[data-act="read:20"]')
+ click('main [data-act="more"]');click('#menu [data-act="promise"]');await w.test.drain()
+ assert.deepEqual(requests.at(-1),{opName:'patchMany',ids:[20],values:{promise:true,dismissed:false}})
+ assert(view(needs).includes(20));view('Sent');click('main [data-act="manualTrack"]');await w.test.drain()
+ assert.deepEqual(requests.at(-1).values,{trackReply:false,promise:false,dismissed:true})
+ // A suggested promise goes to Needs attention, not to Waiting for reply.
+ background={state:'idle',left:0,error:'',failed:0,checked:[],pending:[{id:13,status:'resolved',reason:'Done',quote:'Review?',due:''}]}
+ w.test.hydrate({settings:{model:'qwen3.5:9b'},accounts:[{id:1,address:'',name:'Local'},{id:2,address:common.recipients,name:'Work',smtp:'x'}],messages:[sent(30,{stamp:now,acct:2})]})
+ background.pending=[{id:30,status:'promise',reason:'You will send it',quote:'Review?',due:day(1)}]
+ await w.test.refreshAssist();view(needs);click('[data-act="suggestions"]')
+ assert.match($('.reviewCard').textContent,/You promised/);click('[data-act="reviewApply:30"]');await w.test.drain()
+ assert.deepEqual(requests.at(-1).values,{promise:true,dismissed:false,due:day(1)});click('[data-act="close"]')
+ // Local is storage for imports, not a mailbox to choose or send from.
+ click('[data-act="accounts"]')
+ assert.deepEqual(Array.from(w.document.querySelectorAll('#menu [data-act^="account:"]'),n=>n.dataset.act),['account:0','account:2'])
+ click('[data-act="compose"]');assert.deepEqual(Array.from($('#from').options,o=>o.value),['2'])
  assert.deepEqual(errors,[])
  console.log('Explicit tracking, AI review and approval, single and bulk dismissal, keyboard and undo passed')
 }

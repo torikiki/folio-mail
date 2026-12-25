@@ -23,6 +23,7 @@ def take_woken(store):
     return n
 
 def counts(store,today):
+    import assistant
     result=dict(overdue=0,today=0,tomorrow=0)
     seen=set()
     with store.db() as c:
@@ -30,7 +31,7 @@ def counts(store,today):
             from message m join preview p on p.id=m.id where json_extract(m.local,'$.due')!=''""").fetchall()
     for i,acct,local,folder,mid in rows:
         local=json.loads(local)
-        if not (local.get('needs') or local.get('trackReply')) or local.get('dismissed'): continue
+        if not assistant.tracked(local) or local.get('dismissed'): continue
         if local.get('folder',folder) in ('Trash','Drafts','Snoozed') or (acct,mid or i) in seen: continue
         seen.add((acct,mid or i))
         days=(date.fromisoformat(local['due'])-today).days

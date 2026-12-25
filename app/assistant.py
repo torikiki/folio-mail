@@ -20,6 +20,11 @@ def setup(store):
     with store.db() as c:
         c.execute("""create table if not exists suggestion(id integer primary key references message on delete cascade,
             context text,status text,reason text default '',quote text default '',due text default '',stamp integer)""")
+        # Before 0.16, sent mail was not checked for promises. Offer it once more.
+        if not c.execute("select 1 from config where k='promises'").fetchone():
+            c.execute("""delete from suggestion where status in ('none','failed') and id in
+                (select id from preview where json_extract(summary,'$.folder')='Sent')""")
+            c.execute("insert into config values('promises','true')")
 
 class interactive:
     """Marks a request the person is waiting for. The worker starts nothing new meanwhile."""
@@ -35,6 +40,10 @@ def enabled(cfg):
     model=cfg.get('model','')
     return bool(cfg.get('autoReview') is True and isinstance(model,str) and model and 'cloud' not in model.lower())
 
+def tracked(local):
+    """Something I must do (needs, promise) or an answer I expect (trackReply)."""
+    return any(local.get(k) is True for k in ('needs','promise','trackReply'))
+
 def messages(c,since):
     """Newest first, one row per message, with the same conversation links as the interface."""
     own={r['id']:json.loads(r['data']).get('address','').lower() for r in c.execute('select id,data from account')}
@@ -47,7 +56,7 @@ def messages(c,since):
     copies={}
     for r in c.execute("""select m.id,m.acct,m.stamp,m.local,coalesce(p.summary,m.data) data from message m
             left join preview p on p.id=m.id where m.box!='draft' and (m.stamp>=? or json_extract(m.local,'$.needs')=1
-            or json_extract(m.local,'$.trackReply')=1) order by m.stamp desc,m.id desc""",(since,)):
+            or json_extract(m.local,'$.promise')=1 or json_extract(m.local,'$.trackReply')=1) order by m.stamp desc,m.id desc""",(since,)):
         m={**json.loads(r['data']),**json.loads(r['local'])}
         folder=m.get('folder')
         if folder in ('Trash','Drafts'): continue
@@ -55,7 +64,7 @@ def messages(c,since):
         mid=m.get('mid','').strip().lower()
         key=(r['acct'],mid or r['id'])
         row=dict(id=r['id'],acct=r['acct'],stamp=r['stamp'],key=key,folder=folder,out=out,
-                 tracked=(m.get('trackReply') if out else m.get('needs')) is True,dismissed=m.get('dismissed') is True,
+                 tracked=(m.get('trackReply') is True or m.get('promise') is True) if out else m.get('needs') is True,dismissed=m.get('dismissed') is True,
                  skip=bool(m.get('partial') or m.get('muted')),bulk=bool(m.get('news') or m.get('automated')))
         best=copies.get(key)
         if best:
@@ -90,7 +99,7 @@ def plan(store,now=None):
         if m['tracked']:
             # Only a later message can show that a follow-up is finished.
             due=changed and any(x['stamp']>m['stamp'] for x in linked)
-        elif old: due=changed and old['status']=='open'
+        elif old: due=changed and old['status'] in ('open','promise')
         else: due=first and not m['bulk'] and m['stamp']>=now-RECENT and m['folder']==('Sent' if m['out'] else 'Inbox')
         if due: jobs.append((m['id'],ids))
     return jobs
@@ -112,10 +121,9 @@ def save(store,i,ids,result,failed=False,known=False):
         row=c.execute('select local from message where id=?',(i,)).fetchone()
         if not row: return
         local=json.loads(row[0])
-        tracked=bool(local.get('needs') or local.get('trackReply'))
         status=result.get('status')
         # Suggest only what would change a list.
-        if status!=('resolved' if tracked else 'open'): status='failed' if failed else 'none'
+        if status not in (('resolved',) if tracked(local) else ('open','promise')): status='failed' if failed else 'none'
         c.execute('insert or replace into suggestion values(?,?,?,?,?,?,?)',(i,context(ids),status,
             result.get('reason',''),result.get('quote',''),result.get('due',''),int(time.time())))
 
@@ -123,10 +131,9 @@ def pending(store):
     result=[]
     with store.db() as c:
         for r in c.execute("""select s.*,m.local,json_extract(p.summary,'$.folder') folder from suggestion s join message m on m.id=s.id
-                join preview p on p.id=m.id where s.status in ('open','resolved') order by m.stamp desc,m.id desc"""):
+                join preview p on p.id=m.id where s.status in ('open','promise','resolved') order by m.stamp desc,m.id desc"""):
             local=json.loads(r['local'])
-            tracked=bool(local.get('needs') or local.get('trackReply'))
-            if local.get('dismissed') or local.get('muted') or tracked!=(r['status']=='resolved'): continue
+            if local.get('dismissed') or local.get('muted') or tracked(local)!=(r['status']=='resolved'): continue
             if local.get('folder',r['folder']) in ('Trash','Drafts','Snoozed'): continue
             result.append({k:r[k] for k in ('id','status','reason','quote','due')})
     return result

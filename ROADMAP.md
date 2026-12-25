@@ -7,6 +7,10 @@
 - Compare manual lists with reviewed Qwen suggestions on Italian and English threads.
 - Check upgrade and restore on a backed-up profile.
 
+## 0.16 · Released
+
+A Today view, and promises found in sent mail.
+
 ## 0.15 · Released
 
 Due dates, daily follow-up reminders and optional background suggestions from a local model. External images are blocked by default.
@@ -15,11 +19,11 @@ Due dates, daily follow-up reminders and optional background suggestions from a 
 
 Portable Windows build with sender identities, Settings navigation, external image controls, clearer selection and automatic conversation collapse.
 
-## 0.16 · Windows distribution
+## 0.17 · Windows distribution
 
 Test a signed installer, verify signed updates and add optional default mail handler registration. Check rollback and profile compatibility.
 
-## 0.17 · Large mailboxes
+## 0.18 · Large mailboxes
 
 Use a synthetic 50,000-message fixture. Measure startup, search, scroll latency, memory and disk usage. Exercise interrupted sync, offline use and recovery.
 

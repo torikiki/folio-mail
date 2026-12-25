@@ -1,4 +1,4 @@
-Folio 0.15.1 · Windows x64 · 25 December 2026
+Folio 0.16.0 · Windows x64 · 25 December 2026
 
 First launch
 
@@ -66,6 +66,15 @@ for suggestions to check. Folio must be open or in the tray. Turn it off
 under Settings > Desktop settings. Snoozed mail that returns to the inbox
 is announced with the new mail notifications.
 
+Today, at the top of the sidebar, brings together overdue items, items due
+today or tomorrow, tracked mail that got a reply, follow-ups without a date,
+requests without an answer after three days and today's calendar events.
+
+If you promise something in an email you sent, open More actions and choose
+I promised something. It appears in Needs attention with the other tasks.
+
+Imported .eml files are stored on this computer and appear in All accounts.
+
 Optional AI review
 
 Set an installed local Ollama model under Settings > Local AI. An example
@@ -82,6 +91,7 @@ Settings > Local AI or in a follow-up list. Folio then reviews Inbox and
 Sent mail from the last seven days, one message at a time, while it is open
 or in the tray. It skips newsletters, automatic replies and muted mail,
 pauses during sync and while you use AI, and remembers what it checked.
+In sent mail it looks for requests and for promises you made.
 Suggestions wait in the follow-up lists. Correct the due date if needed,
 then add or skip. Tracked items are checked again when a newer message
 arrives in the conversation, and Folio may suggest marking them done.
