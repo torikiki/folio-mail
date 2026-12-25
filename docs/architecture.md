@@ -56,7 +56,7 @@ The WebView2 browser runtime is installed separately.
 
 ## Tracking
 
-Only needs or trackReply set to true in the local message state can add
+Only needs, promise or trackReply set to true in the local message state can add
 a task. Dismissed messages remain hidden. Historical waiting flags are
 ignored. Header references supply context for review. The review endpoint
 is read-only and accepts at most five message IDs from a single account.

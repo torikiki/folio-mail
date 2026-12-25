@@ -102,6 +102,37 @@ class Background(unittest.TestCase):
         self.assertEqual([(s['id'],s['status']) for s in assistant.pending(self.store)],[(ask,'resolved')])
         self.assertTrue(json.loads(self.store.row(ask)['local'])['needs'])
 
+    def test_promises(self):
+        said="I'll send the revised quote by Friday."
+        i=self.add('Thanks. '+said,folder='Sent',days=2)
+        sent=self.work(reply('promise',said,due_text='by Friday',due=''))
+        self.assertEqual(sent[0]['view'],'sent')
+        found=assistant.pending(self.store)[0]
+        self.assertEqual((found['id'],found['status'],date.fromisoformat(found['due']).weekday()),(i,'promise',4))
+        self.assertNotIn('promise',json.loads(self.store.row(i)['local']))  # Still only a suggestion.
+        due=date.today().isoformat()
+        self.store.update(i,dict(promise=True,due=due))
+        self.assertEqual(assistant.pending(self.store),[])
+        self.assertEqual(reminders.counts(self.store,date.today())['today'],1)
+        # Sending it later settles the promise, after approval.
+        self.add('Here is the revised quote.',folder='Sent',ref=1,days=0)
+        sent=self.work(reply(),reply('resolved','Here is the revised quote.'))
+        self.assertEqual(sent[1]['view'],'promise')
+        self.assertEqual([(s['id'],s['status']) for s in assistant.pending(self.store)],[(i,'resolved')])
+        # Only I can make my promises.
+        theirs=dict(subject='Quote',text=said,stamp=1,mine=False)
+        with self.assertRaises(engine.Problem): review.validate(reply('promise',said),theirs,[theirs])
+
+    def test_upgrade_checks_sent_mail_for_promises_once(self):
+        sent,received=self.add(folder='Sent'),self.add()
+        for i in (sent,received): assistant.save(self.store,i,[i],None)
+        with self.store.db() as c: c.execute("delete from config where k='promises'")
+        for _ in range(2):
+            self.store=engine.Store(self.store.path)
+            self.assertEqual(assistant.info(self.store)['checked'],[received])
+        assistant.save(self.store,sent,[sent],None)
+        self.assertEqual(len(assistant.info(engine.Store(self.store.path))['checked']),2)
+
     def test_decision_during_a_check_wins(self):
         i=self.add()
         self.work(reply('open','Could you send the contract'))

@@ -1,5 +1,14 @@
 # Changelog
 
+## Folio 0.16.0 · 25 December 2026
+
+- Open Today at the top of the sidebar for overdue and due items, replies that arrived, requests
+  without an answer after three days and today's calendar events.
+- AI review and background checks also look for promises in mail you sent, with their deadlines.
+  Accepted promises appear in Needs attention. You can also add one by hand.
+- Remove Local from the mailbox menu. Imported mail stays under All accounts.
+- Reply to imported mail from a connected account.
+
 ## Folio 0.15.1 · 25 December 2026
 
 - AI Smart Views open in the mail list, like any other view. Summaries link to their emails.

@@ -19,7 +19,8 @@ async function api(opName,data={},attempt=0){
  if(!res.ok)throw Error('Session expired. Reopen Folio from the launcher.')
  const r=await res.json();if(r.error)throw Error(r.error);return r.result
 }
-const pretty=k=>folderNames[k]||(k.startsWith('smart:')?k.slice(6):k)
+const TODAY='follow:today'
+const pretty=k=>k===TODAY?'Today':folderNames[k]||(k.startsWith('smart:')?k.slice(6):k)
 const localKey=d=>d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate()
 const bytes=n=>n<1024?n+' B':n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB'
 const box=i=>boxes.find(a=>a.id===i)
@@ -85,8 +86,10 @@ function match(m,key,search=''){
  if(['Trash','Drafts'].includes(m.folder))return false
  switch(key){
   case 'Unread':return m.unread&&!m.out
-  case 'Needs attention':return !m.out&&m.tracked&&!m.dismissed&&!m.mirror&&canTrack(m)
-  case 'Waiting for reply':return m.out&&m.tracked&&!m.dismissed&&!m.mirror&&canTrack(m)
+  case TODAY:return !!todayGroup(m)
+  // A promise is in an email I sent, and it is still something for me to do.
+  case 'Needs attention':return m.tracked&&(!m.out||m.promise)&&!m.dismissed&&!m.mirror&&canTrack(m)
+  case 'Waiting for reply':return m.out&&m.waits&&!m.dismissed&&!m.mirror&&canTrack(m)
   case 'Flagged':return m.flag
   case 'People':return !m.out&&!m.news&&!/no.?reply|notifications?@/i.test(m.address)&&m.folder==='Inbox'
   case 'Newsletters':return m.news
@@ -207,6 +210,7 @@ function sidebarContent(line){
   const id='view:'+f
   if(!acct||f.startsWith('box:'+acct+':'))register(id,pretty(f),g=>line(f,'Folder',g))
  }
+ const today=group('today',[register('view:'+TODAY,'Today',g=>line(TODAY,'CalendarDays',g))])
  const tree=folderTree()
  const blocks={
   mail:sectionHead('mail','Mailboxes')+mailRows,
@@ -218,7 +222,7 @@ function sidebarContent(line){
  const pinned=[...pins].filter(k=>sideRows.has(k))
  sideLists.set('pins',pinned)
  const top=pinned.length?`<div class="section" data-side="pins" data-group="top">${icon('Pin','small')}<span>Pinned</span></div>`+pinned.map(k=>sideRows.get(k).render('pins')).join(''):''
- return top+ordered('sections',sideGroups.filter(k=>blocks[k])).map(k=>blocks[k]).join('')
+ return top+today+ordered('sections',sideGroups.filter(k=>blocks[k])).map(k=>blocks[k]).join('')
 }
 function saveSide(prefs,key,group){
  options.sidebar=prefs
@@ -325,7 +329,7 @@ document.addEventListener('dragend',clearSideDrag)
 function navigation(){
  $('#modes').innerHTML=['Mail','CalendarDays','Users'].map((ic,i)=>btn(ic,modes[i],'mode:'+i,i===mode?'on':'')).join('')
  const line=(k,ic,group)=>{
- let n=['Inbox','Unread','Drafts','Needs attention','Waiting for reply','Snoozed'].includes(k)?mail.filter(m=>match(m,k)&&(k!=='Inbox'||m.unread)).length:0
+ let n=[TODAY,'Inbox','Unread','Drafts','Needs attention','Waiting for reply','Snoozed'].includes(k)?mail.filter(m=>match(m,k)&&(k!=='Inbox'||m.unread)).length:0
  return `<button ${sideAttr("view:"+k,group)} class="navrow ${mode===0&&!query.value&&folder===k?'on':''}" data-act="view:${esc(k)}" title="${esc(pretty(k))}">${ic?icon(ic):`<i class="dot" style="--color:${labels[k]}"></i>`}<span class="ell">${esc(pretty(k))}</span>${grow}${followBadges(k,n)}</button>`}
  const pos=nav.scrollTop
  nav.innerHTML=`<div class="navhead"><button data-act="accounts">${icon('Layers')}<span class="ell">${esc(accounts[acct])}</span>${icon('ChevronDown')}</button>${btn('SquarePen','New message (C)','compose','compose')}</div>`+sidebarContent(line)+`<div class="foot"><button class="grow syncFoot" data-act="syncInfo" title="Sync details"><i class="dot ${syncing?'active':syncState.phase==='partial'?'warn':''}"></i><span class="ell">${esc(statusText)}</span></button>${btn("RefreshCw","Sync all unlocked accounts","sync",syncing?"spin":"")}${btn('Rows3','Display density','density')}</div>`
@@ -364,7 +368,7 @@ function moveOption(rows){
  return movable(rows).length?[['Move to folder…','chooseMove','Folder']]:[]
 }
 function followView(){
- return !mode&&!query.value.trim()&&(folder==='Needs attention'||folder==='Waiting for reply')
+ return !mode&&!query.value.trim()&&(folder===TODAY||folder==='Needs attention'||folder==='Waiting for reply')
 }
 function dismissOption(){
  return followView()?[['Dismiss','dismiss','Check']]:[]
@@ -392,7 +396,7 @@ function dismiss(rows){
  saveDismissal([...ids],true)
  clearRange();render()
  if(!current())root.classList.remove('reading')
- toast((rows.length===1?'Dismissed':rows.length+' dismissed')+' from '+folder)
+ toast((rows.length===1?'Dismissed':rows.length+' dismissed')+' from '+pretty(folder))
  const undo=document.createElement('button')
  undo.textContent='Undo'
  undo.onclick=()=>{
@@ -456,7 +460,7 @@ function accountColor(id){
  return colors[hash%colors.length]
 }
 function accountBadge(m){
- if(acct||boxes.length<2)return ''
+ if(acct||boxes.length<2||m.acct===1)return ''
  const name=accounts[m.acct]||'Local'
  const label=boxes.some(b=>b.id!==m.acct&&b.name===name)?addresses[m.acct]:name
  return '<span class="accountBadge ell" title="'+esc(addresses[m.acct]||name)+'" style="border-color:'+accountColor(m.acct)+'">'+esc(label)+'</span>'
@@ -491,8 +495,8 @@ function list(reset){
   row.pin=row.items.some(x=>x.pin)
  }
  // Follow-ups with a due date come first, soonest at the top.
- const byDue=canDismiss&&rows.some(r=>r.head.due)
- rows.sort((a,b)=>Number(b.pin)-Number(a.pin)||(byDue?(a.head.due||'9999').localeCompare(b.head.due||'9999'):0)||b.head.stamp-a.head.stamp||b.head.id-a.head.id)
+ const today=folder===TODAY&&!q,byDue=canDismiss&&(today||rows.some(r=>r.head.due))
+ rows.sort((a,b)=>(today?todayGroups.indexOf(todayGroup(a.head))-todayGroups.indexOf(todayGroup(b.head)):0)||Number(b.pin)-Number(a.pin)||(byDue?(a.head.due||'9999').localeCompare(b.head.due||'9999'):0)||b.head.stamp-a.head.stamp||b.head.id-a.head.id)
  if(reverse)rows.reverse()
  visible=rows.flatMap(r=>r.open?r.items:[r.head])
  if(reset)clearRange()
@@ -513,19 +517,20 @@ function list(reset){
   const label=sent?'To · '+(m.to||team[m.p][0]):m.name||m.address
   const heading=people?label:many?m.title:label
   const second=people&&child?m.title:many&&!people?label:m.title
+  const tags=canDismiss?followTags(m,today):''
   const active=(!many||!row.open)&&(picked.size?picked.has(m.id):sel===m.id)
   return `<div tabindex="0" role="button" aria-pressed="${active}" class="entry ${child?'childMail':''} ${(many?row.items.some(x=>x.unread):m.unread)?'unread':''} ${active?'chosen':''}" data-act="${many?'bundle':'read'}:${m.id}" ${many?'aria-expanded="'+row.open+'"':''}>
- ${many?icon(row.open?'ChevronDown':'ChevronRight'):preferences.faces&&!child?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${accountBadge(m)}${many?'<span class="threadnum">'+row.items.length+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}${canDismiss&&m.due?'<span class="dueTag '+dueState(m.due)+'">'+esc(dueText(m.due))+'</span>':''}<time>${child?m.day+' · ':''}${m.time}</time></div>
- <div class="ell subject">${esc(second)}</div>${child?'':'<div class="ell snippet">'+esc(m.partial?"Header only · "+bytes(m.partial):pre(m))+'</div>'}</div>${canDismiss?btn('Check','Dismiss from '+folder+' (D)','dismiss:'+m.id,'dismissRow'):''}</div>`
+ ${many?icon(row.open?'ChevronDown':'ChevronRight'):preferences.faces&&!child?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${accountBadge(m)}${many?'<span class="threadnum">'+row.items.length+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}<time>${child?m.day+' · ':''}${m.time}</time></div>
+ ${tags?'<div class="tagged"><div class="ell subject">'+esc(second)+'</div>'+tags+'</div>':'<div class="ell subject">'+esc(second)+'</div>'}${child?'':'<div class="ell snippet">'+esc(m.partial?"Header only · "+bytes(m.partial):pre(m))+'</div>'}</div>${canDismiss?btn('Check','Dismiss from '+pretty(folder)+' (D)','dismiss:'+m.id,'dismissRow'):''}</div>`
  }
  rows.slice(from,from+150).forEach(row=>{
-  const date=byDue?dueGroup(row.head.due):row.head.day
+  const date=today?todayGroup(row.head):byDue?dueGroup(row.head.due):row.head.day
   if(date!==last){text+='<div class="group">'+date+'</div>';last=date}
   text+=entry(row.head,row)
   if(row.open&&row.items.length>1)text+=row.items.map(m=>entry(m,null,true)).join('')
  })
 
- side.innerHTML=`<div class="panehead"><h2 class="ell">${picked.size>1?picked.size+' selected':esc(name)}</h2>${picked.size>1?btn('Ellipsis','Selection actions','bulkMenu')+btn('X','Clear selection','clearRange'):'<span class="count">'+rows.length+'</span>'}${grow}${btn('ListFilter','Filter · '+filter,'filter',filter==='All mail'?'':'on')}${btn(reverse?'ArrowUpNarrowWide':'ArrowDownWideNarrow','Reverse order','sort',reverse?'on':'')}</div>`+(filter!=='All mail'?`<button class="option on" data-act="filterBy:All mail">${filter}${grow}${icon('X','small')}</button>`:'')+(canDismiss?followTools():smartView()&&!q?smartTools():'')+paging+`<div class="scroll">${text||'<div class="empty">'+icon('Inbox')+'No matching mail</div>'}</div>`
+ side.innerHTML=`<div class="panehead"><h2 class="ell">${picked.size>1?picked.size+' selected':esc(name)}</h2>${picked.size>1?btn('Ellipsis','Selection actions','bulkMenu')+btn('X','Clear selection','clearRange'):'<span class="count">'+rows.length+'</span>'}${grow}${btn('ListFilter','Filter · '+filter,'filter',filter==='All mail'?'':'on')}${btn(reverse?'ArrowUpNarrowWide':'ArrowDownWideNarrow','Reverse order','sort',reverse?'on':'')}</div>`+(filter!=='All mail'?`<button class="option on" data-act="filterBy:All mail">${filter}${grow}${icon('X','small')}</button>`:'')+(today?todayTools():canDismiss?followTools():smartView()&&!q?smartTools():'')+paging+`<div class="scroll">${text||'<div class="empty">'+(today&&filter==='All mail'?icon('CircleCheck')+'Nothing to do today':icon('Inbox')+'No matching mail')+'</div>'}</div>`
  side.querySelector('.scroll').scrollTop=old
 }
 
@@ -541,7 +546,7 @@ function reader(){
  if(picked.size>1)return bulkReader()
  const m=current()
  if(!m){
-  main.innerHTML=followView()?'<div class="empty">'+icon(folder==='Waiting for reply'?'Hourglass':'Check')+'<h2>'+esc(folder)+'</h2><p>'+(filter!=='All mail'?'No tracked mail matches your filter.':folder==='Waiting for reply'?'Choose Track reply on a sent message.':'Choose Needs attention on a received message.')+'</p>'+button('Review with AI','reviewStart')+'</div>':welcome()
+  main.innerHTML=followView()?'<div class="empty">'+icon(folder==='Waiting for reply'?'Hourglass':'Check')+'<h2>'+esc(pretty(folder))+'</h2><p>'+(filter!=='All mail'?'No tracked mail matches your filter.':folder===TODAY?'Nothing is due, and no follow-up needs you now.':folder==='Waiting for reply'?'Choose Track reply on a sent message.':'Choose Needs attention on a received message.')+'</p>'+button('Review with AI','reviewStart')+'</div>':welcome()
   return
  }
  const idx=visible.indexOf(m),out=m.out,draft=!!m.key
@@ -552,7 +557,7 @@ function reader(){
  return `<article class="message"><div class="info">${avatar(p)}<div class="grow"><div class="ell"><b>${p===-1?'Me':esc(name)}</b> <span class="meta">&lt;${esc(p===-1?addresses[m.acct]:address)}&gt;</span></div><button class="small" data-act="details:${source.id}">to ${p===-1?esc(m.to||team[m.p][0]):'me'} ${icon('ChevronDown')}</button></div><time>${date}</time>${latest?btn('Ellipsis','Message options','more'):btn('ChevronUp','Collapse','history:'+i)}</div>
  ${files(source)}${displayMessage(source,latest?body:source.body)}</article>`
  }
- main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}${followView()?grow+'<button class="dismissMail" data-act="dismiss" title="Dismiss from '+folder+' (D)">'+icon("Check")+'Dismiss</button>':trackButton(m)}${dueButton(m)}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b></div>'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
+ main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}${followView()?grow+'<button class="dismissMail" data-act="dismiss" title="Dismiss from '+pretty(folder)+' (D)">'+icon("Check")+'Dismiss</button>':trackButton(m)}${dueButton(m)}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b></div>'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
  <div class="replybar"><div class="quick">${btn(draft?'SquarePen':'Reply',draft?'Edit draft':'Reply',draft?'edit':'reply')}<button class="grow ell" data-act="${draft?'edit':'reply'}">${draft?'Continue draft…':'Reply to '+(m.to?esc(m.to.split('@')[0]):esc(team[m.p][0].split(' ')[0]))+'…'}</button>${btn('Paperclip','Attach a file','attach')}${btn('Sparkles','Draft reply with local Ollama','suggest','accent')}${div}${btn('Forward','Forward','forward')}</div></div>`
  main.querySelector('[data-act=prev]').disabled=idx<=0
  main.querySelector('[data-act=next]').disabled=idx>=visible.length-1
@@ -671,7 +676,7 @@ function settings(){
  const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}">${v}</button>`).join('')
  modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div>${desktopMode?button('Desktop settings','desktop'):''}<div class="section">Theme</div><div class="flex">${choices('theme',['Dark','Light'])}</div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.15.1 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.16.0 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -694,7 +699,7 @@ function action(a,el){
  if(handleLive(k,v,el,m))return
  switch(k){
  case 'toggle':document.body.classList.toggle('mini');rememberLayout();break
- case 'accounts':pop(el,[[accounts[0],'account:0','Layers',!acct],...boxes.map(b=>[b.name,'account:'+b.id,b.id===1?'HardDrive':'Mail',acct===b.id]),['Manage accounts','manage','Settings'],['Import .eml','import','FolderOpen']],'Mailboxes');break
+ case 'accounts':pop(el,[[accounts[0],'account:0','Layers',!acct],...boxes.filter(b=>b.id!==1).map(b=>[b.name,'account:'+b.id,'Mail',acct===b.id]),['Manage accounts','manage','Settings'],['Import .eml','import','FolderOpen']],'Mailboxes');break
  case 'account':acct=+v;change('Inbox');break
  case 'chooseMove':{
   const rows=picked.size>1?visible.filter(t=>picked.has(t.id)):[m]
@@ -717,7 +722,7 @@ function action(a,el){
  case 'month':{const d=new Date(year,month+(+v),1);year=d.getFullYear();month=d.getMonth();extra();break}
  case 'today':year=new Date().getFullYear();month=new Date().getMonth();extra();break
 
- case 'view':change(v);if(innerWidth<581)document.body.classList.add('mini');break
+ case 'view':change(v);if(v===TODAY)loadToday().catch(failure);if(innerWidth<581)document.body.classList.add('mini');break
  case 'bundle':{
   const row=groups.get(+v)
   if(!row)break
@@ -757,7 +762,7 @@ function action(a,el){
  case 'density':if(!v){pop(el,densities.map(x=>[x,'density:'+x,'Rows3',preferences.density===x]),'Display density');break}
  case 'theme':case 'size':case 'faces':if(k==='faces')preferences.faces=!preferences.faces;else preferences[k]=v;apply();persist();render();if(shade.innerHTML)settings();break
  case 'smart view':case 'label':modal('New '+k,`<label><span>Name</span><input maxlength="36" id="newname"></label>${k==='label'?'':'<label><span>Contains</span><input id="match" placeholder="Sender, keyword or file name"></label>'}<hr><div class="flex">${grow}<button class="primary" data-act="create:${k}">Create</button></div>`);break
- case 'create':{let n=$('#newname').value.trim(),q=$('#match')?.value.trim();if(!n||n==='Ask mail'||n.startsWith("box:")||n.startsWith('smart:')||n in views||n in labels||n in folders||q===''){toast('Enter a unique name and complete all fields');break}if(q){views[n]='Search';custom[n]=q}else labels[n]='#c596b5';persist();close();change(n);break}
+ case 'create':{let n=$('#newname').value.trim(),q=$('#match')?.value.trim();if(!n||n==='Ask mail'||n.startsWith("box:")||n.startsWith('smart:')||n===TODAY||n in views||n in labels||n in folders||q===''){toast('Enter a unique name and complete all fields');break}if(q){views[n]='Search';custom[n]=q}else labels[n]='#c596b5';persist();close();change(n);break}
  }
 }
 // Leave browser clipboard and accessibility actions intact on inputs, links and selections.
@@ -965,7 +970,7 @@ function welcome(){
 // for reading and for optional AI context, never to change a tracking choice.
 let desktopMode=false
 function linkMessages(){
- const links=new Map(),history=new Map(),copies=new Map()
+ const answers=new Map(),links=new Map(),history=new Map(),copies=new Map()
  const key=(m,id)=>m.acct+'|'+id.trim().toLowerCase()
  function root(id){
   while(links.has(id)){
@@ -982,7 +987,9 @@ function linkMessages(){
   if(!group){group={};copies.set(m.copyKey,group)}
   group.dismissed||=m.dismissed===true
   group.due||=m.due||''
-  group.tracked||=(m.out?m.trackReply:m.needs)===true
+  group.tracked||=m.out?m.trackReply===true||m.promise===true:m.needs===true
+  group.promise||=m.out&&m.promise===true
+  group.waits||=m.out&&m.trackReply===true
   if(!group.best||(!['Inbox','Sent'].includes(group.best.folder)&&['Inbox','Sent'].includes(m.folder)))group.best=m
   for(const ref of m.refs||[])if(ref){
    const a=root(key(m,ref)),b=root(m.copyKey)
@@ -996,6 +1003,10 @@ function linkMessages(){
   m.due=g.due
   m.mirror=m!==g.best
   m.tracked=!!g.tracked
+  m.promise=!!g.promise
+  m.waits=!!g.waits
+  // Newest received message in the conversation. Automatic replies do not count.
+  if(!m.out&&!m.automated)answers.set(m.thread,Math.max(answers.get(m.thread)||0,m.stamp))
   const prior=history.get(m.thread)||[]
   m.parents=prior.filter(x=>x.copyKey!==m.copyKey)
   if(!m.mirror){
@@ -1004,6 +1015,7 @@ function linkMessages(){
    history.set(m.thread,prior)
   }
  }
+ for(const m of rows)m.replied=m.out&&(answers.get(m.thread)||0)>m.stamp
 }
 function canTrack(m){
  return m&&!m.key&&!['Trash','Drafts','Snoozed'].includes(m.folder)
@@ -1019,22 +1031,51 @@ function trackingOption(m){
  const ai=m.partial||m.dismissed||!options.model?[]:[['Review with AI','reviewOne','Sparkles']]
  if(followView())return [...dismissOption(),...ai]
  if(m.dismissed&&m.tracked)return [['Undo dismissal','undismiss','Check']]
- return [[m.out?(m.tracked?'Stop tracking reply':'Track reply'):(m.tracked?'Clear attention':'Needs attention'),m.out?'trackReply':'needs',m.out?'Hourglass':'Sparkles'],...ai]
+ return [[m.out?(m.tracked?m.promise?'Mark done':'Stop tracking reply':'Track reply'):(m.tracked?'Clear attention':'Needs attention'),m.out?'trackReply':'needs',m.out?'Hourglass':'Sparkles'],...(m.out&&!m.promise?[['I promised something','promise','CircleCheck']]:[]),...ai]
 }
-function setTracking(m,on,due){
+function setTracking(m,on,due,promise=m.promise){
  if(!canTrack(m))return Promise.resolve()
  const copies=mail.filter(r=>r===m||(m.copyKey&&m.copyKey===r.copyKey))
- const values={[m.out?'trackReply':'needs']:on,dismissed:!on}
+ const values=on?{[!m.out?'needs':promise?'promise':'trackReply']:true,dismissed:false}
+  :{[m.out?'trackReply':'needs']:false,...(m.promise?{promise:false}:{}),dismissed:true}
  // A finished follow-up must not remind anyone.
  if(!on)due=''
  if(due!==undefined&&due!==(m.due||''))values.due=due
- for(const r of copies)Object.assign(r,values,{tracked:on})
+ for(const r of copies)Object.assign(r,values,{tracked:on,promise:on?r.promise||!!values.promise:false,waits:on?r.waits||!!values.trackReply:false})
  pending=pending.then(()=>api('patchMany',{ids:copies.map(r=>r.id),values})).catch(e=>{
   failure(e);setTimeout(()=>reload(true).catch(failure),0)
  })
  render()
- toast(on?(due?dueText(due)+' · ':'Added to ')+(m.out?'Waiting for reply':'Needs attention'):'Removed from follow-ups')
+ toast(on?(due?dueText(due)+' · ':'Added to ')+(m.out&&!promise?'Waiting for reply':'Needs attention'):'Removed from follow-ups')
  return pending
+}
+// What to look at today, in this order. Later items stay in their own lists.
+const todayGroups=['Overdue','Due today','Due tomorrow','They replied','To do · no due date','No reply after 3 days']
+function todayGroup(m){
+ if(!m.tracked||m.dismissed||m.mirror||!canTrack(m))return ''
+ if(m.due)return m.due<=isoDay(1)?dueGroup(m.due):''
+ if(!m.out||m.promise)return 'To do · no due date'
+ return m.replied?'They replied':Date.now()/1000-m.stamp>=3*86400?'No reply after 3 days':''
+}
+function followTags(m,today){
+ const tag=(text,cl='')=>'<span class="dueTag '+cl+'">'+esc(text)+'</span>'
+ return (m.out&&m.promise?tag('Promise'):today&&m.out&&m.due?tag('Waiting'):'')+(m.due&&(!today||m.due<isoDay())?tag(today?dueText(m.due).replace('Overdue · ',''):dueText(m.due),dueState(m.due)):'')
+}
+let todayEvents=[]
+async function loadToday(op='list'){
+ const d=new Date(),data=await api('calendar',{year:d.getFullYear(),month:d.getMonth()+1,op})
+ if(!Array.isArray(data?.events))return
+ todayEvents=data.events.filter(e=>e.date===isoDay())
+ if(folder===TODAY&&!mode&&!activeDraft)list(false)
+}
+function todayTools(){
+ const n=suggestionsFor(TODAY).length,later=mail.filter(m=>m.due>isoDay(1)&&(match(m,'Needs attention')||match(m,'Waiting for reply'))).length
+ const events=todayEvents.filter(e=>e.date===isoDay()&&(!acct||!e.linked||e.linked===acct))
+ const date=new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})
+ return '<div class="followTools"><div class="flex">'+icon('CalendarDays','accent')+'<b>'+date+'</b>'+grow+button('Review with AI','reviewStart')+'</div>'
+  +(events.length?'<div class="todayEvents">'+events.slice(0,6).map(e=>'<div><b>'+esc(e.time||'All day')+'</b> '+esc(e.title)+'</div>').join('')+(events.length>6?'<div>'+(events.length-6)+' more in Calendar</div>':'')+'</div>':'')
+  +(n?button('Check '+n+' suggestion'+(n===1?'':'s'),'suggestions',true):'')
+  +'<div class="meta">'+[dueSummary()||'Nothing due today',later&&later+' due later'].filter(Boolean).join(' · ')+(options.model&&options.autoReview===true?'':'. Turn on background checks in Settings → Local AI to get suggestions.')+'</div></div>'
 }
 function followTools(){
  const waiting=folder==='Waiting for reply',n=suggestionsFor(folder).length
@@ -1075,12 +1116,14 @@ let assist={state:'off',left:0,error:'',pending:[],checked:[],failed:0},assistDa
 function suggestionsFor(view){
  return (assist.pending||[]).filter(s=>{
   const m=byID(s.id)
-  return canTrack(m)&&!m.dismissed&&!m.muted&&(!acct||m.acct===acct)&&m.tracked===(s.status==='resolved')&&(view==='Waiting for reply')===!!m.out
+  if(!canTrack(m)||m.dismissed||m.muted||acct&&m.acct!==acct||m.tracked!==(s.status==='resolved'))return false
+  const waiting=m.out&&s.status!=='promise'&&!(s.status==='resolved'&&m.promise)
+  return view===TODAY||(view==='Waiting for reply')===!!waiting
  })
 }
 function followBadges(k,total){
  const count='<span class="count">'+(total||'')+'</span>'
- if(k!=='Needs attention'&&k!=='Waiting for reply')return count
+ if(k!==TODAY&&k!=='Needs attention'&&k!=='Waiting for reply')return count
  const due=mail.filter(m=>m.due&&m.due<=isoDay()&&match(m,k)).length,n=suggestionsFor(k).length
  return (n?'<span class="hintBadge" title="'+n+' AI suggestion'+(n===1?'':'s')+' to check">+'+n+'</span>':'')+(due?'<span class="count dueBadge" title="'+due+' due today or overdue">'+total+'</span>':count)
 }
@@ -1099,8 +1142,8 @@ function dueSummary(){
  return [late&&late+' overdue',today&&today+' due today'].filter(Boolean).join(' · ')
 }
 function reviewCard(m,result,add){
- const target=m.out?'Waiting for reply':'Needs attention'
- return `<section class="reviewCard"><div class="meta">${esc(accounts[m.acct])} · ${esc(m.day)} · ${esc(m.out?m.recipients:m.address)}</div>
+ const promise=result.status==='promise',target=m.out&&!promise?'Waiting for reply':'Needs attention'
+ return `<section class="reviewCard"><div class="meta">${promise?'You promised · ':''}${esc(accounts[m.acct])} · ${esc(m.day)} · ${esc(m.out?m.recipients:m.address)}</div>
    <b>${esc(m.title)}</b><p>${esc(result.reason)}</p><blockquote>${esc(result.quote)}</blockquote>
    ${add?`<label class="dueField"><span>Due</span><input type="date" id="due${m.id}" value="${esc(result.due||'')}"><span class="meta">${result.due?'From the email. Please check.':'Optional'}</span></label>`:''}
    <div class="flex">${button(add?'Add to '+target:'Mark done','reviewApply:'+m.id,true)}${button('Skip','reviewSkip:'+m.id)}${grow}${button('Open email','suggestOpen:'+m.id)}</div></section>`
@@ -1109,8 +1152,8 @@ function suggestions(){
  const rows=suggestionsFor(folder)
  reviewSession={recent:[],tracked:[],results:new Map(),scope:acct}
  modal('AI suggestions','<p class="tip">Found in new mail by '+esc(options.model)+'. AI can be wrong or miss things. Skipped suggestions do not come back.</p><div class="reviewRows">'+(rows.map(s=>{
-  const m=byID(s.id),add=s.status==='open'
-  reviewSession.results.set(m.id,{key:reviewKey(m),add})
+  const m=byID(s.id),add=s.status!=='resolved'
+  reviewSession.results.set(m.id,{key:reviewKey(m),add,promise:s.status==='promise'})
   return reviewCard(m,s,add)
  }).join('')||'<p>Nothing to check.</p>')+'</div>')
 }
@@ -1131,17 +1174,21 @@ function reviewStart(single=null){
   return
  }
  const waiting=single?single.out:folder==='Waiting for reply'
- const chosen=single?[single]:mail.filter(m=>(!acct||m.acct===acct)&&canTrack(m)&&!m.mirror&&!m.partial&&!m.dismissed&&!m.muted&&!!m.out===!!waiting)
+ // Today covers both directions. Sent mail can hold a request or a promise.
+ const both=!single&&folder===TODAY
+ const usable=mail.filter(m=>(!acct||m.acct===acct)&&canTrack(m)&&!m.mirror&&!m.partial&&!m.dismissed&&!m.muted)
+ const chosen=single?[single]:usable.filter(m=>both||!!m.out===!!waiting)
  const recent=[],seen=new Set()
  for(const m of chosen){
-  if(!single&&m.folder!==(waiting?'Sent':'Inbox'))continue
-  if(seen.has(m.thread))continue
-  seen.add(m.thread)
+  if(!single&&m.folder!==(m.out?'Sent':'Inbox'))continue
+  const line=m.thread+(m.out?'|sent':'|received')
+  if(seen.has(line))continue
+  seen.add(line)
   recent.push(m.id)
  }
- const tracked=chosen.filter(m=>m.tracked).map(m=>m.id)
+ const tracked=usable.filter(m=>m.tracked&&(both||match(m,waiting?'Waiting for reply':'Needs attention'))).map(m=>m.id)
  reviewSession={recent,tracked,single:!!single,checked:new Set(assist.checked),results:new Map(),scope:acct,waiting}
- modal('Review with AI',`<p>Review ${single?'this message':esc(waiting?'sent mail':'received mail')+' in '+esc(accounts[acct])} with <b>${esc(options.model)}</b>. Each check uses the message and excerpts from up to four linked emails. Attachments are excluded.</p>
+ modal('Review with AI',`<p>Review ${single?'this message':esc(both?'received and sent mail':waiting?'sent mail for requests and promises':'received mail')+' in '+esc(accounts[acct])} with <b>${esc(options.model)}</b>. Each check uses the message and excerpts from up to four linked emails. Attachments are excluded.</p>
  <p class="meta">Folio only changes a list when you accept a suggestion. You can stop or close at any time. Suggestions already found stay in your follow-up list.</p>
  <div id="reviewBox">${single?'':`<label class="dueField"><span>Days to look back</span><input type="number" id="reviewDays" min="1" max="365" step="1" value="14"></label>
  ${checkField('Check again what was already checked','reviewAgain',false)}<p id="reviewInfo" role="status"></p>`}
@@ -1195,10 +1242,10 @@ async function reviewRun(kind){
    if(!container.isConnected||session!==reviewSession)return
    queue.shift();totals.scanned++
    if(result?.status==='failed'){totals.skipped++;if(count===1)failed=result.reason;continue}
-   if(!result||!['open','resolved'].includes(result.status))continue
-   const add=result.status==='open'
+   if(!result||!['open','promise','resolved'].includes(result.status))continue
+   const add=result.status!=='resolved'
    if(add===m.tracked)continue
-   session.results.set(m.id,{key,add})
+   session.results.set(m.id,{key,add,promise:result.status==='promise'})
    totals.proposed++
    rows.insertAdjacentHTML('beforeend',reviewCard(m,result,add))
   }
@@ -1220,7 +1267,7 @@ function decideReview(id,apply,el){
  reviewSession.results.delete(id)
  assist.pending=(assist.pending||[]).filter(s=>s.id!==id)
  pending=pending.then(()=>api('assistant',{id,accept:apply})).catch(failure)
- if(apply)setTracking(m,item.add,due)
+ if(apply)setTracking(m,item.add,due,item.promise||m.promise)
  else render()
  card.textContent=apply?(item.add?'Added to your list':'Marked done'):'Skipped'
 }
@@ -1734,7 +1781,8 @@ function compose(kind='compose',contact,aiBody=''){
  const m=current(),edit=kind==='edit',fwd=kind==='forward',fresh=kind==='compose',reply=!fresh&&!edit&&!fwd
  if(!fresh&&m.lazy){loadBody(m).then(()=>{if(sel===m.id&&!shade.innerHTML)compose(kind,contact,aiBody)}).catch(failure);return}
  if(!fresh&&m.partial){toast('Download this message first.');return}
- const a=box(fresh?acct:m.acct)||boxes.find(x=>x.smtp)||boxes[0]
+ // Imported mail and unassigned drafts have no address of their own. Answer from a real account.
+ const own=box(fresh?acct:m.acct),a=(own?.id===1&&!edit?null:own)||boxes.find(x=>x.smtp)||boxes.find(x=>x.id!==1)||boxes[0]
  const to=fresh?(contact==null?'':team[contact][1]):edit?m.recipients:fwd?'':m.out?m.recipients:m.reply||m.address
  const allCc=kind==='replyall'?replyAllCc(m,boxes.map(x=>x.address),to):''
  const title=fresh?'':edit?m.title:(fwd?'Fwd: ':'Re: ')+m.title.replace(/^Re: /i,'')
@@ -1745,7 +1793,7 @@ function compose(kind='compose',contact,aiBody=''){
  const quote=fresh||edit?'':'<br><br><div>On '+esc(new Date(m.stamp*1000).toLocaleString('en-GB'))+', '+esc(m.address)+' wrote</div><blockquote>'+esc(m.body).replace(/\n/g,'<br>')+'</blockquote>'
  const body=edit?formatted(m.html||esc(m.body).replace(/\n/g,'<br>'),null,true):esc(aiBody).replace(/\n/g,'<br>')+'<br>'+sig+quote
  modal(edit?'Edit draft':fresh?'New message':fwd?'Forward':kind==='replyall'?'Reply all':'Reply',`
- <label><span>From</span><select id="from">${boxes.map(x=>`<option value="${x.id}" ${a.id===x.id?'selected':''}>${esc(fromLabel(x)||'Local draft') }${x.smtp?'':' · Drafts only'}</option>`).join('')}</select></label>
+ <label><span>From</span><select id="from">${boxes.filter(x=>x.id!==1||a.id===1).map(x=>`<option value="${x.id}" ${a.id===x.id?'selected':''}>${esc(fromLabel(x)||'Local draft') }${x.smtp?'':' · Drafts only'}</option>`).join('')}</select></label>
  ${textField('To','to',to,'Recipients separated by commas','text','list="contacts"')}<datalist id="contacts">${team.map(([n,addr])=>'<option value="'+esc(addr)+'">'+esc(n)+'</option>').join('')}</datalist>
  <details ${allCc||edit&&(m.cc||m.bcc)?'open':''}><summary class="meta">Cc and Bcc</summary>${textField('Cc','cc',edit?m.cc:allCc)}${textField('Bcc','bcc',edit?m.bcc:'')}</details>
  ${textField('Subject','title',title,'Subject')}
@@ -2207,6 +2255,7 @@ function handleLive(k,v,el,m){
  case 'reviewStop':if(reviewSession){reviewSession.stop=true;el.disabled=true;el.textContent='Stopping…'}break
  case 'reviewRun':run(reviewRun(v));break
  case 'reviewApply':case 'reviewSkip':decideReview(+v,k==='reviewApply',el);break
+ case 'promise':run(setTracking(m,true,undefined,true));break
  case 'manualTrack':case 'needs':case 'trackReply':{
   const x=v?byID(v):m
   run(setTracking(x,!x.tracked||x.dismissed));break
@@ -2259,8 +2308,7 @@ function handleLive(k,v,el,m){
 }
 function autoCalendar(){
  if(mode===1)return loadEvents('auto').catch(failure)
- const d=new Date()
- api('calendar',{year:d.getFullYear(),month:d.getMonth()+1,op:'auto'}).catch(failure)
+ loadToday('auto').catch(failure)
 }
 async function start(){
  const more=await applyState(true,true)
@@ -2271,7 +2319,13 @@ async function start(){
   statusText='Local';navigation()
  }
  autoCalendar()
- if(dueSummary())toast('Follow-ups · '+dueSummary())
+ if(dueSummary()){
+  toast('Follow-ups · '+dueSummary())
+  const open=document.createElement('button')
+  open.textContent='Open Today';open.onclick=()=>{$('#toast').style.display='none';change(TODAY)}
+  $('#toast').append(open)
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').style.display='none',8000)
+ }
  refreshAssist().catch(()=>{})
  setInterval(()=>{if(!document.hidden)refreshAssist().catch(()=>{})},20000)
  api('backups').then(b=>{if(b.error)toast('Backup failed · see Settings → Backups')}).catch(failure)

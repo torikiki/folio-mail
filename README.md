@@ -4,13 +4,13 @@ Folio is a Windows email client with a local SQLite mailbox and optional AI assi
 
 ![Folio reading a fictional message about exhibition posters, with the inbox and follow-up views on the left](docs/inbox.png)
 
-**Folio 0.15.1** opens in a native Windows window using WebView2. Track follow-ups with due dates, or let a local model suggest them for your approval. The browser launchers remain available.
+**Folio 0.16.0** opens in a native Windows window using WebView2. Track follow-ups with due dates, or let a local model suggest them for your approval. The browser launchers remain available.
 
 [Windows guide](README.txt) · [Feature notes](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 
 ## Try it on Windows
 
-1. **[Windows x64 releases](https://github.com/torikiki/folio-mail/releases)**. Download the Folio 0.15.1 Windows ZIP from the release assets. The automatically generated source archives omit the portable runtime.
+1. **[Windows x64 releases](https://github.com/torikiki/folio-mail/releases)**. Download the Folio 0.16.0 Windows ZIP from the release assets. The automatically generated source archives omit the portable runtime.
 2. Extract the entire archive. Start **Start Folio Test.cmd** and check for **Folio TEST**. Import a fictional EML file. The test profile persists between sessions and can still access the network.
 3. Try **Ctrl+Shift+K** to find a contact in English or Italian. Select a follow-up and press **D** to dismiss it locally. Undo is available for eight seconds.
 4. Choose **Settings → Quit Folio** before switching versions. Back up your regular profile before using **Start Folio.cmd**. Use the test profile before connecting a live mailbox.
@@ -24,7 +24,8 @@ External HTTPS images stay blocked until you choose **Load external images** in 
 - Connect IMAP accounts, send over SMTP, import EML files and search cached mail.
 - Opt in to two-way sync for flags, read state and folder moves. Server draft copies have a separate switch.
 - Review pending changes, delivery history and local backups.
-- Track follow-ups with due dates and a daily reminder. Optional background checks with a local model suggest what to follow up. You approve every change.
+- Start with Today, which gathers due items, unanswered requests and calendar events.
+- Track follow-ups and promises with due dates and a daily reminder. Optional background checks with a local model suggest what to follow up. You approve every change.
 - Read CalDAV calendars and use optional local Ollama models for mail questions and writing assistance.
 
 ## Run from source
