@@ -66,6 +66,7 @@ async function test(line){
   assert(b,command)
   b.click()
  }
+ $('[data-act="moreViews"]').click()
  context('starter:Unread invoices','pin')
  assert.equal($('nav [data-group=pins]').dataset.side,'starter:Unread invoices')
  context('view:Flagged','pin')

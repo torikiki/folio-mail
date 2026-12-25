@@ -1,5 +1,16 @@
 # Changelog
 
+## Folio 0.17.0 · 25 December 2026
+
+- Today, Needs attention and Waiting for reply lead the sidebar. Unread, Flagged, People, Newsletters
+  and Attachments fold away under More views. Views you made stay visible.
+- Sent mail shows names and proper initials instead of raw addresses.
+- Today and lists with due dates show the date of older mail, not just the time.
+- Archive, Delete and other sorting actions are at the top of an email. Reply, Reply all, Forward and
+  Draft reply are at the bottom. Nothing appears twice.
+- The follow-up box is one line.
+- The sparkle icon marks only buttons that use AI.
+
 ## Folio 0.16.1 · 25 December 2026
 
 - Show newsletters and other designed mail with their own fonts, colours and layout. Scripts stay

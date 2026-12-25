@@ -45,14 +45,14 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: python tests/check.py
       - run: python tools/package_windows.py
-      - run: python tools/check_windows_package.py dist/Folio-0.16.1-Windows-x64.zip
+      - run: python tools/check_windows_package.py dist/Folio-0.17.0-Windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows-portable
-          path: dist/Folio-0.16.1-Windows-x64.zip*
+          path: dist/Folio-0.17.0-Windows-x64.zip*
           if-no-files-found: error
   publish:
-    name: Publish verified 0.16.1 release once
+    name: Publish verified 0.17.0 release once
     if: github.ref == 'refs/heads/main'
     needs: [source, build]
     runs-on: ubuntu-latest
@@ -62,17 +62,17 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: windows-portable
-      - run: sha256sum --check Folio-0.16.1-Windows-x64.zip.sha256
+      - run: sha256sum --check Folio-0.17.0-Windows-x64.zip.sha256
       - name: Publish verified build (never replace an existing release)
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: v0.16.1
+          RELEASE_TAG: v0.17.0
         run: |
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo 'Release already exists; no change.'
             exit 0
           fi
-          gh release create "$RELEASE_TAG" Folio-0.16.1-Windows-x64.zip* \
+          gh release create "$RELEASE_TAG" Folio-0.17.0-Windows-x64.zip* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Folio Mail 0.16.1 for Windows x64" \
-            --notes "Folio 0.16.1 shows newsletters with their original design and adds a button to view the source of an email. See LICENSE for the Folio Source-Available License. Back up and quit Folio before upgrading. Extract the entire Windows ZIP and open Folio.exe. Microsoft Edge WebView2 Runtime is required. Automated tests use an isolated profile."
+            --title "Folio Mail 0.17.0 for Windows x64" \
+            --notes "Folio 0.17.0 has a calmer layout. Follow-ups lead the sidebar, less used views fold away, and each action has one place around an open email. Sent mail shows names instead of addresses. See LICENSE for the Folio Source-Available License. Back up and quit Folio before upgrading. Extract the entire Windows ZIP and open Folio.exe. Microsoft Edge WebView2 Runtime is required. Automated tests use an isolated profile."

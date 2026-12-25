@@ -139,7 +139,7 @@ async function run(){
   {id:2,status:'resolved',reason:'Done',quote:'Review?',due:''},{id:99,status:'open',reason:'Gone',quote:'x',due:''}]}
  click('[data-act="autoReviewOn"]');await tick()
  assert.equal(requests.at(-1).opName,'settings');assert.equal(requests.at(-1).autoReview,true)
- assert.equal($('nav [data-act="view:Needs attention"] .hintBadge').textContent,'+3')
+ assert.match($('nav [data-act="view:follow:today"] .hintBadge').textContent,/^\+\d$/);assert(!$('nav [data-act="view:Needs attention"] .hintBadge'),'one badge per row')
  assert.deepEqual(ids(),[2])
  const before=requests.length
  click('[data-act="suggestions"]')
@@ -199,6 +199,23 @@ async function run(){
  await w.test.refreshAssist();view(needs);click('[data-act="suggestions"]')
  assert.match($('.reviewCard').textContent,/You promised/);click('[data-act="reviewApply:30"]');await w.test.drain()
  assert.deepEqual(requests.at(-1).values,{promise:true,dismissed:false,due:day(1)});click('[data-act="close"]')
+ // Sent mail shows people, not raw addresses. Lists that are not grouped by day show the date.
+ w.test.hydrate({settings:{},accounts:[{id:2,address:common.recipients,name:'Work',smtp:'x'}],messages:[
+  sent(52,{title:'One',acct:2,stamp:now-5*86400,trackReply:true}),sent(51,{title:'Two',acct:2,stamp:now-6*86400,recipients:'Sara <sara@shop.example.test>, luca@shop.example.test'}),
+  sent(50,{title:'Three',acct:2,stamp:now-7*86400,recipients:'<bob@shop.example.test>'})]})
+ view('Sent')
+ assert.deepEqual(Array.from(w.document.querySelectorAll('aside .entry .name'),n=>n.textContent),['To Vale, Ada','To Sara +1','To bob@shop.example.test'])
+ assert.deepEqual(Array.from(w.document.querySelectorAll('aside .avatar'),n=>n.textContent),['VA','S1','B'].map((x,i)=>i===1?'S1':x))
+ assert.match($('aside .entry time').textContent,/^\d\d:\d\d$/)
+ view(today);assert.match($('aside .entry time').textContent,/^\w{3} \d{1,2} \w{3}/)
+ // Follow-ups lead the sidebar. Less used views fold away, and the open one stays visible.
+ assert.deepEqual(Array.from(w.document.querySelectorAll('nav [data-group=follow]'),n=>n.dataset.side),['view:follow:today','view:Needs attention','view:Waiting for reply'])
+ assert(!$('nav [data-act="view:People"]'));w.test.change('Flagged');assert($('nav [data-act="view:Flagged"]'))
+ click('[data-act="moreViews"]');assert($('nav [data-act="view:People"]'));click('[data-act="moreViews"]');await w.test.drain()
+ // Each action has one place around an open message.
+ view('Sent')
+ for(const name of ['reply','replyall','forward','archive','trash','more'])assert.equal(w.document.querySelectorAll('main [data-act="'+name+'"]').length,1,name)
+ assert.equal(w.document.querySelectorAll('[data-act="accounts"]').length,1)
  // Newsletters keep their design in a sealed frame. Personal mail keeps the Folio look.
  const design='<html><head><style>.a{color:red}@media (max-width:480px){.a{width:100%}}</style><meta http-equiv="refresh" content="0;url=https://evil.example.test"><script>top.bad=1</script></head><body bgcolor="#eeeeee" onload="top.bad=2"><div style="display:none">Hidden preview</div><table><tr><td><table><tr><td class="a" style="background-color:#123456">News <a href="https://shop.example.test/x" target="_top">Shop</a><a href="javascript:top.bad=3">Bad</a><img src="https://img.example.test/a.png" srcset="https://img.example.test/b.png 2x" alt="Hero"></td></tr></table></td></tr></table></body></html>'
  w.test.hydrate({settings:{model:'qwen3.5:9b'},accounts:[{id:2,address:common.recipients,name:'Work',smtp:'x'}],messages:[
