@@ -1,4 +1,4 @@
-Folio 0.16.1 · Windows x64 · 25 December 2026
+Folio 0.17.0 · Windows x64 · 25 December 2026
 
 First launch
 
@@ -29,6 +29,12 @@ Folio blocks external HTTPS images until you choose Load external images
 in a message. These requests can reveal when you open mail. In Settings,
 turn on Load external images automatically to load them whenever you
 open a message.
+
+Settings > Company icons shows website icons instead of initials. It is off
+by default. Folio asks the sender's main website once and keeps the icon on
+this computer. The website can see your IP address. Personal addresses,
+trash, junk folders and search results are never looked up. An icon does not
+prove that an email is genuine.
 
 Newsletters appear with their original design on a light page. More
 actions > Simple view shows one message in the Folio style instead.

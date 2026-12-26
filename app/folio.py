@@ -72,6 +72,9 @@ def handle(store,op,p):
     if op=='sync': return start_sync(store,p['ids'])
     if op=='progress': return store.progress.snapshot()
     if op=='fetch': return fetch_body(store,int(p['id']))
+    if op=='logos':
+        import logos
+        return logos.logos(store,p['hosts'])
     if op=='original': return original(store,int(p['id']))
     if op=='patchMany': return store.update_many(p['ids'],p['values'])
     if op=='patch': return store.update(int(p['id']),p['values'])
@@ -186,7 +189,7 @@ def run(*, test_profile=False, desktop_mode=False, tray=False):
         backup_check=time.monotonic()-3580
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         url='http://'+srv.addr+'/#'+srv.key
-        print('Folio 0.16.1  |  Local mail engine running. Keep this window open.')
+        print('Folio 0.17.0  |  Local mail engine running. Keep this window open.')
         print('Use Settings > Quit Folio when finished. Ctrl+C also stops the server.')
         try:
             if desktop_mode:

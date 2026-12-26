@@ -86,6 +86,8 @@ def transfer(store,data,apply=False):
         # Sidebar keys may include per-account folder IDs. Keep this machine's layout.
         if 'autoImages' not in prefs['appearance'] and 'autoImages' in have.get('appearance',{}):
             prefs['appearance']['autoImages']=have.get('appearance',{}).get('autoImages',True) is True
+        # Contacting websites is a choice for each computer.
+        if have.get('appearance',{}).get('logos') is True:prefs['appearance']['logos']=True
         if 'sidebar' in have:prefs['sidebar']=have['sidebar']
         prefs['smartQuestions']=have.get('smartQuestions',[])
         # Local AI habits belong to this computer.

@@ -9,7 +9,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = "Folio-0.16.1-Windows-x64"
+NAME = "Folio-0.17.0-Windows-x64"
 URL = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
 DIGEST = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 FILES = (
@@ -18,7 +18,7 @@ FILES = (
     "LICENSE", "NOTICE", "licenses/GPL-3.0.txt",
     "app/desktop.py",
     "app/launch.py",
-    "app/review.py", "app/assistant.py", "app/duedates.py", "app/reminders.py",
+    "app/review.py", "app/assistant.py", "app/logos.py", "app/duedates.py", "app/reminders.py",
     "Start Folio Browser.cmd",
     "Start Folio Browser Test.cmd",
     "native/Microsoft.Web.WebView2.LICENSE.md",

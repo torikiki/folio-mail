@@ -31,14 +31,35 @@ const $=s=>document.querySelector(s), root=$('#app'), main=$('main'), side=$('as
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
 const icon=(n,cl='')=>`<svg class="i ${cl}" aria-hidden="true"><use href="#i${n}"/></svg>`
 const btn=(n,title,act,cl='')=>`<button title="${esc(title)}" aria-label="${esc(title)}" data-act="${esc(act)}" class="ic ${cl}">${icon(n)}</button>`
+const named=(n,title,act,text,cl='')=>`<button title="${esc(title)}" aria-label="${esc(title)}" data-act="${esc(act)}" class="ic named ${cl}">${icon(n)}<span>${esc(text)}</span></button>`
 const div='<span class="divider"></span>',grow='<span class="grow"></span>'
-const avatar=p=>{let [name,,,co,ic]=team[p],[bg,fg]=palette[team[p][2]];return `<span class="avatar" style="background:${bg};color:${fg}">${ic?icon(ic):esc(name.split(' ').slice(0,2).map(x=>x[0]).join(''))}</span>`}
+const logos=new Map()
+const avatar=p=>{let [name,,,co,ic]=team[p],[bg,fg]=palette[team[p][2]]
+ const logo=preferences.logos&&co&&logos.get(co.toLowerCase())
+ if(logo)return `<span class="avatar logo ${logo.fill?'fill':''}"><img src="${esc(logo.src)}" alt=""></span>`
+ return `<span ${co?'data-host="'+esc(co.toLowerCase())+'" data-person="'+p+'"':''} class="avatar" style="background:${bg};color:${fg}">${ic?icon(ic):esc(initials(name))}</span>`}
+// Ask only for senders on screen, and never because of junk mail or a search.
+async function loadLogos(){
+ if(mode||!preferences.logos||!preferences.faces||query.value.trim()||folder==='Trash'||/spam|junk|indesiderat/i.test(pretty(folder)))return
+ const wanted=[...new Set(Array.from(document.querySelectorAll('[data-host]'),n=>n.dataset.host))].filter(h=>!logos.has(h))
+ for(const h of wanted)logos.set(h,null)
+ // The server checks the saved setting too, so wait until it is stored.
+ await pending
+ while(wanted.length){
+  const batch=wanted.splice(0,8)
+  try{for(const [host,logo] of Object.entries(await api('logos',{hosts:batch})||{}))logos.set(host,logo)}
+  catch{for(const h of [...batch,...wanted])logos.delete(h);return}
+  if(!preferences.logos)return
+  for(const n of document.querySelectorAll('[data-host]'))if(logos.get(n.dataset.host)&&team[n.dataset.person])n.outerHTML=avatar(+n.dataset.person)
+ }
+}
+const initials=name=>name.split(/\s+/).map(x=>x.match(/[\p{L}\p{N}]/u)?.[0]).filter(Boolean).slice(0,2).join('').toUpperCase()||'?'
 const mark=l=>l?`<span class="label" style="--color:${labels[l]}">${esc(l)}</span>`:''
 const folders={Inbox:'Inbox',Drafts:'FilePenLine',Sent:'Send',Snoozed:'Clock3',Archive:'Archive',Trash:'Trash2'}
-const views={Unread:'Mail','Needs attention':'Sparkles','Waiting for reply':'Hourglass',Flagged:'Flag',People:'Users',Newsletters:'Newspaper',Attachments:'Paperclip'}
+const views={Unread:'Mail','Needs attention':'ListChecks','Waiting for reply':'Hourglass',Flagged:'Flag',People:'Users',Newsletters:'Newspaper',Attachments:'Paperclip'}
 const custom={},modes=['Mail','Calendar','Contacts']
 let folder='Inbox',mode=0,acct=0,sel=0,filter='All mail',reverse=false,visible=[],expanded=new Set(),brief=false,toastTimer,activeDraft=null,src=null,month=new Date().getMonth(),year=new Date().getFullYear()
-let preferences={theme:'Dark',density:'Compact',size:'Small',faces:true,autoImages:false}
+let preferences={theme:'Dark',density:'Compact',size:'Small',faces:true,autoImages:false,logos:false}
 
 function apply(){
  document.body.classList.toggle('light',preferences.theme==='Light')
@@ -175,8 +196,9 @@ function groupKey(m,people){
 
 
 // Sidebar identities are independent of display order, account filters and expansion.
-const sideGroups=['mail','ai','folders','views','labels']
-const sideNames={mail:'Mailboxes',ai:'AI Smart Views',folders:'Folders',views:'Views',labels:'Labels',pins:'Pinned'}
+const sideGroups=['mail','ai','folders','labels','views']
+const followKeys=[TODAY,'Needs attention','Waiting for reply']
+const sideNames={mail:'Mailboxes',ai:'AI Smart Views',folders:'Folders',views:'More views',labels:'Labels',pins:'Pinned'}
 let sideRows=new Map(),sideLists=new Map(),sideContext=null,dragRow=null
 const sidePrefs=()=>options.sidebar||{}
 function ordered(group,keys){
@@ -204,25 +226,29 @@ function sidebarContent(line){
  const mailRows=rows('mail',folders)
  const aiRows=group('ai',smartQuestions().map((item,i)=>{
   const key=(starters.includes(item)?'starter:':'saved:')+item.name
-  return register(key,item.name,g=>`<button class="navrow ${!mode&&!query.value&&folder==='smart:'+item.name?'on':''}" ${sideAttr(key,g)} data-act="smartRun:${i}" title="${esc(item.name+' · '+item.q)}">${icon('Sparkles')}<span class="ell">${esc(item.name)}</span></button>`,item)
+  return register(key,item.name,g=>`<button class="navrow ${!mode&&!query.value&&folder==='smart:'+item.name?'on':''}" ${sideAttr(key,g)} data-act="smartRun:${i}" title="${esc(item.name+' · '+item.q)}">${icon('ListFilter')}<span class="ell">${esc(item.name)}</span></button>`,item)
  }))
  for(const f of Object.keys(folderNames)){
   const id='view:'+f
   if(!acct||f.startsWith('box:'+acct+':'))register(id,pretty(f),g=>line(f,'Folder',g))
  }
- const today=group('today',[register('view:'+TODAY,'Today',g=>line(TODAY,'CalendarDays',g))])
+ const follow=group('follow',followKeys.map(k=>register('view:'+k,pretty(k),g=>line(k,k===TODAY?'CalendarDays':views[k],g))))
+ const more=sidePrefs().more===true
  const tree=folderTree()
+ // Views people made themselves and the open one stay visible when the rest is folded away.
+ const moreRows=group('views',Object.keys(views).filter(k=>!followKeys.includes(k)).map(k=>[k,register('view:'+k,pretty(k),g=>line(k,views[k],g))])
+  .filter(([k])=>more||Object.hasOwn(custom,k)||!mode&&folder===k).map(([,key])=>key))
  const blocks={
   mail:sectionHead('mail','Mailboxes')+mailRows,
   ai:sectionHead('ai','AI Smart Views',btn('Plus','New AI Smart View','askNew','small'))+aiRows,
   folders:tree,
-  views:sectionHead('views','Views',btn('Plus','Add smart view','smart view','small'))+rows('views',views),
-  labels:sectionHead('labels','Labels',btn('Plus','Add label','label','small'))+rows('labels',labels)
+  labels:sectionHead('labels','Labels',btn('Plus','Add label','label','small'))+rows('labels',labels),
+  views:`<div class="section" ${sideAttr('views','sections')}><button class="moreViews" data-act="moreViews" aria-expanded="${more}" title="${more?'Hide':'Show'} more views">${icon(more?'ChevronDown':'ChevronRight')}<span class="ell">More views</span></button>${grow}${btn('Plus','Add smart view','smart view','small')}</div>`+moreRows
  }
  const pinned=[...pins].filter(k=>sideRows.has(k))
  sideLists.set('pins',pinned)
  const top=pinned.length?`<div class="section" data-side="pins" data-group="top">${icon('Pin','small')}<span>Pinned</span></div>`+pinned.map(k=>sideRows.get(k).render('pins')).join(''):''
- return top+today+ordered('sections',sideGroups.filter(k=>blocks[k])).map(k=>blocks[k]).join('')
+ return top+follow+ordered('sections',sideGroups.filter(k=>blocks[k])).map(k=>blocks[k]).join('')
 }
 function saveSide(prefs,key,group){
  options.sidebar=prefs
@@ -514,13 +540,13 @@ function list(reset){
  if(rows.length>150)paging=`<div class="pager">${btn('ChevronLeft','Previous page','jump:'+rows[Math.max(0,from-150)].head.id)}${from+1}–${Math.min(from+150,rows.length)} of ${rows.length}${btn('ChevronRight','Next page','jump:'+rows[from+150]?.head.id)}</div>`
  function entry(m,row=null,child=false){
   const many=row&&row.items.length>1,sent=m.out
-  const label=sent?'To · '+(m.to||team[m.p][0]):m.name||m.address
+  const label=sent?'To '+(m.to||team[m.p][0]):m.name||m.address
   const heading=people?label:many?m.title:label
   const second=people&&child?m.title:many&&!people?label:m.title
   const tags=canDismiss?followTags(m,today):''
   const active=(!many||!row.open)&&(picked.size?picked.has(m.id):sel===m.id)
   return `<div tabindex="0" role="button" aria-pressed="${active}" class="entry ${child?'childMail':''} ${(many?row.items.some(x=>x.unread):m.unread)?'unread':''} ${active?'chosen':''}" data-act="${many?'bundle':'read'}:${m.id}" ${many?'aria-expanded="'+row.open+'"':''}>
- ${many?icon(row.open?'ChevronDown':'ChevronRight'):preferences.faces&&!child?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${accountBadge(m)}${many?'<span class="threadnum">'+row.items.length+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}<time>${child?m.day+' · ':''}${m.time}</time></div>
+ ${many?icon(row.open?'ChevronDown':'ChevronRight'):preferences.faces&&!child?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${accountBadge(m)}${many?'<span class="threadnum">'+row.items.length+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}<time title="${m.day} · ${m.time}">${byDue?(m.day==='Today'?m.time:m.day):(child?m.day+' · ':'')+m.time}</time></div>
  ${tags?'<div class="tagged"><div class="ell subject">'+esc(second)+'</div>'+tags+'</div>':'<div class="ell subject">'+esc(second)+'</div>'}${child?'':'<div class="ell snippet">'+esc(m.partial?"Header only · "+bytes(m.partial):pre(m))+'</div>'}</div>${canDismiss?btn('Check','Dismiss from '+pretty(folder)+' (D)','dismiss:'+m.id,'dismissRow'):''}</div>`
  }
  rows.slice(from,from+150).forEach(row=>{
@@ -530,7 +556,7 @@ function list(reset){
   if(row.open&&row.items.length>1)text+=row.items.map(m=>entry(m,null,true)).join('')
  })
 
- side.innerHTML=`<div class="panehead"><h2 class="ell">${picked.size>1?picked.size+' selected':esc(name)}</h2>${picked.size>1?btn('Ellipsis','Selection actions','bulkMenu')+btn('X','Clear selection','clearRange'):'<span class="count">'+rows.length+'</span>'}${grow}${btn('ListFilter','Filter · '+filter,'filter',filter==='All mail'?'':'on')}${btn(reverse?'ArrowUpNarrowWide':'ArrowDownWideNarrow','Reverse order','sort',reverse?'on':'')}</div>`+(filter!=='All mail'?`<button class="option on" data-act="filterBy:All mail">${filter}${grow}${icon('X','small')}</button>`:'')+(today?todayTools():canDismiss?followTools():smartView()&&!q?smartTools():'')+paging+`<div class="scroll">${text||'<div class="empty">'+(today&&filter==='All mail'?icon('CircleCheck')+'Nothing to do today':icon('Inbox')+'No matching mail')+'</div>'}</div>`
+ side.innerHTML=`<div class="panehead"><h2 class="ell">${picked.size>1?picked.size+' selected':esc(name)}</h2>${picked.size>1?btn('Ellipsis','Selection actions','bulkMenu')+btn('X','Clear selection','clearRange'):'<span class="count">'+rows.length+'</span>'}${grow}${btn('ListFilter','Filter · '+filter,'filter',filter==='All mail'?'':'on')}${btn(reverse?'ArrowUpNarrowWide':'ArrowDownWideNarrow','Reverse order','sort',reverse?'on':'')}</div>`+(filter!=='All mail'?`<button class="option on" data-act="filterBy:All mail">${filter}${grow}${icon('X','small')}</button>`:'')+(today?todayTools():canDismiss?followTools():smartView()&&!q?smartTools():'')+paging+`<div class="scroll">${text||'<div class="empty">'+(today&&filter==='All mail'?icon('CircleCheck')+'Nothing to do today':icon('Inbox')+'No matching mail'+(canDismiss&&filter==='All mail'?'<p class="tip">'+(folder==='Waiting for reply'?'Right-click a sent email and choose Track reply.':'Right-click a received email and choose Needs attention.')+'</p>':''))+'</div>'}</div>`
  side.querySelector('.scroll').scrollTop=old
 }
 
@@ -558,15 +584,15 @@ function readMessage(){
   return
  }
  const idx=visible.indexOf(m),out=m.out,draft=!!m.key
- const toolbar=btn('ArrowLeft','Back to list','back','back')+btn('Reply','Reply (R)','reply')+btn('ReplyAll','Reply all','replyall')+btn('Forward','Forward (F)','forward')+div+btn(m.folder==='Archive'?'Inbox':'Archive',m.folder==='Archive'?'Move to inbox':'Archive (E)','archive')+btn('Trash2',m.folder==='Trash'?'Restore':'Move to trash','trash','optional')+btn('Clock3',m.wake?'Unsnooze':'Snooze','snooze')+btn('Flag',m.flag?'Unflag':'Flag','flag',m.flag?'gold':'')+btn('Tag','Label','tag','less')+btn('Ellipsis','More actions','more')+grow+btn('Sparkles','Summarise with local Ollama','summary',brief?'on':'accent')+div+btn('ChevronUp','Previous conversation','prev')+btn('ChevronDown','Next conversation','next')+btn(document.body.classList.contains('focus')?'Minimize2':'Maximize2','Toggle focus mode','focus','optional')
+ const toolbar=btn('ArrowLeft','Back to list','back','back')+named(m.folder==='Archive'?'Inbox':'Archive',m.folder==='Archive'?'Move to inbox':'Archive (E)','archive',m.folder==='Archive'?'To inbox':'Archive')+named('Trash2',m.folder==='Trash'?'Restore':'Move to trash','trash',m.folder==='Trash'?'Restore':'Delete')+btn('Clock3',m.wake?'Unsnooze':'Snooze','snooze')+btn('Flag',m.flag?'Unflag':'Flag','flag',m.flag?'gold':'')+btn('Tag','Label','tag','less')+btn('Ellipsis','More actions','more')+grow+btn('Sparkles','Summarise with local Ollama','summary',brief?'on':'accent')+div+btn('ChevronUp','Previous conversation','prev')+btn('ChevronDown','Next conversation','next')+btn(document.body.classList.contains('focus')?'Minimize2':'Maximize2','Toggle focus mode','focus','optional')
  function message(p,date,body,i){
  const [name,address,,company]=team[p],latest=i===undefined,source=latest?m:m.parents[i]
  if(!latest&&!expanded.has(i))return `<button class="old" data-act="history:${i}">${avatar(p)}<b>${p===-1?'Me':esc(name)}</b><span class="ell grow">${esc(body.replace(/\s+/g,' '))}</span><time>${date}</time></button>`
- return `<article class="message"><div class="info">${avatar(p)}<div class="grow"><div class="ell"><b>${p===-1?'Me':esc(name)}</b> <span class="meta">&lt;${esc(p===-1?addresses[m.acct]:address)}&gt;</span></div><button class="small" data-act="details:${source.id}">to ${p===-1?esc(m.to||team[m.p][0]):'me'} ${icon('ChevronDown')}</button></div><time>${date}</time>${source.partial?'':btn('Code','View source','source:'+source.id)}${latest?btn('Ellipsis','Message options','more'):btn('ChevronUp','Collapse','history:'+i)}</div>
+ return `<article class="message"><div class="info">${avatar(p)}<div class="grow"><div class="ell"><b>${p===-1?'Me':esc(name)}</b> <span class="meta">&lt;${esc(p===-1?addresses[m.acct]:address)}&gt;</span></div><button class="small" data-act="details:${source.id}">to ${p===-1?esc(m.to||team[m.p][0]):'me'} ${icon('ChevronDown')}</button></div><time>${date}</time>${source.partial?'':btn('Code','View source','source:'+source.id)}${latest?'':btn('ChevronUp','Collapse','history:'+i)}</div>
  ${files(source)}${displayMessage(source,latest?body:source.body)}</article>`
  }
  main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}${followView()?grow+'<button class="dismissMail" data-act="dismiss" title="Dismiss from '+pretty(folder)+' (D)">'+icon("Check")+'Dismiss</button>':trackButton(m)}${dueButton(m)}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b></div>'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
- <div class="replybar"><div class="quick">${btn(draft?'SquarePen':'Reply',draft?'Edit draft':'Reply',draft?'edit':'reply')}<button class="grow ell" data-act="${draft?'edit':'reply'}">${draft?'Continue draft…':'Reply to '+(m.to?esc(m.to.split('@')[0]):esc(team[m.p][0].split(' ')[0]))+'…'}</button>${btn('Paperclip','Attach a file','attach')}${btn('Sparkles','Draft reply with local Ollama','suggest','accent')}${div}${btn('Forward','Forward','forward')}</div></div>`
+ <div class="replybar"><div class="respond">${draft?`<button class="secondary" data-act="edit">${icon('SquarePen')}Continue draft</button>`:`<button class="secondary" data-act="reply" title="Reply (R)">${icon('Reply')}Reply</button><button class="secondary" data-act="replyall" title="Reply all">${icon('ReplyAll')}<span>Reply all</span></button><button class="secondary" data-act="forward" title="Forward (F)">${icon('Forward')}<span>Forward</span></button>${grow}${btn('Paperclip','Reply with an attachment','attach')}<button class="secondary" data-act="suggest" title="Draft a reply with local Ollama">${icon('Sparkles','accent')}<span>Draft reply</span></button>`}</div></div>`
  main.querySelector('[data-act=prev]').disabled=idx<=0
  main.querySelector('[data-act=next]').disabled=idx>=visible.length-1
 }
@@ -574,6 +600,7 @@ function render(reset=false){
  mail.sort((a,b)=>b.stamp-a.stamp||b.id-a.id)
  root.classList.toggle('other',!!mode);navigation()
  if(mode)extra();else{list(reset);reader()}
+ loadLogos().catch(failure)
 }
 function change(k,keep=false){
  mode=0;folder=k;brief=false;expanded.clear();filter='All mail';reverse=false
@@ -683,8 +710,10 @@ async function backups(manual=false){
 function settings(){
  const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}">${v}</button>`).join('')
  modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div>${desktopMode?button('Desktop settings','desktop'):''}<div class="section">Theme</div><div class="flex">${choices('theme',['Dark','Light'])}</div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button>
+ <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
+ <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.16.1 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.17.0 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -694,7 +723,7 @@ function extra(){
  if(mode===1)loadEvents('auto').catch(failure)
  const el=$('#extra')
  if(mode===2){
- el.innerHTML='<div class="panehead"><h2>Contacts</h2></div>'+team.map(([n,a,c,co,ic],p)=>ic||!a?'':`<button class="contact" data-act="person:${p}">${avatar(p)}<div class="grow"><b>${esc(n)}</b>${esc(a)}</div><span class="meta">${esc(co)}</span>${icon('ChevronRight')}</button>`).join('')
+ el.innerHTML='<div class="panehead"><h2>Contacts</h2></div>'+team.map(([n,a,c,co,ic],p)=>ic||!a||splitAddresses(a).length>1?'':`<button class="contact" data-act="person:${p}">${avatar(p)}<div class="grow"><b>${esc(n)}</b>${esc(a)}</div><span class="meta">${esc(co)}</span>${icon('ChevronRight')}</button>`).join('')
  return
  }
  const start=(new Date(year,month,1).getDay()+6)%7,days=new Date(year,month+1,0).getDate(),weeks=Math.ceil((days+start)/7)
@@ -1039,7 +1068,7 @@ function trackingOption(m){
  const ai=m.partial||m.dismissed||!options.model?[]:[['Review with AI','reviewOne','Sparkles']]
  if(followView())return [...dismissOption(),...ai]
  if(m.dismissed&&m.tracked)return [['Undo dismissal','undismiss','Check']]
- return [[m.out?(m.tracked?m.promise?'Mark done':'Stop tracking reply':'Track reply'):(m.tracked?'Clear attention':'Needs attention'),m.out?'trackReply':'needs',m.out?'Hourglass':'Sparkles'],...(m.out&&!m.promise?[['I promised something','promise','CircleCheck']]:[]),...ai]
+ return [[m.out?(m.tracked?m.promise?'Mark done':'Stop tracking reply':'Track reply'):(m.tracked?'Clear attention':'Needs attention'),m.out?'trackReply':'needs',m.out?'Hourglass':'ListChecks'],...(m.out&&!m.promise?[['I promised something','promise','CircleCheck']]:[]),...ai]
 }
 function setTracking(m,on,due,promise=m.promise){
  if(!canTrack(m))return Promise.resolve()
@@ -1079,23 +1108,23 @@ async function loadToday(op='list'){
 function todayTools(){
  const n=suggestionsFor(TODAY).length,later=mail.filter(m=>m.due>isoDay(1)&&(match(m,'Needs attention')||match(m,'Waiting for reply'))).length
  const events=todayEvents.filter(e=>e.date===isoDay()&&(!acct||!e.linked||e.linked===acct))
- const date=new Date().toLocaleDateString('en-GB',{weekday:'long',day:'numeric',month:'long'})
- return '<div class="followTools"><div class="flex">'+icon('CalendarDays','accent')+'<b>'+date+'</b>'+grow+button('Review with AI','reviewStart')+'</div>'
-  +(events.length?'<div class="todayEvents">'+events.slice(0,6).map(e=>'<div><b>'+esc(e.time||'All day')+'</b> '+esc(e.title)+'</div>').join('')+(events.length>6?'<div>'+(events.length-6)+' more in Calendar</div>':'')+'</div>':'')
-  +(n?button('Check '+n+' suggestion'+(n===1?'':'s'),'suggestions',true):'')
-  +'<div class="meta">'+[dueSummary()||'Nothing due today',later&&later+' due later'].filter(Boolean).join(' · ')+(options.model&&options.autoReview===true?'':'. Turn on background checks in Settings → Local AI to get suggestions.')+'</div></div>'
+ return followBar([dueSummary()||'Nothing due today',later&&later+' due later'].filter(Boolean).join(' · '),n,
+  events.length?'<div class="todayEvents">'+events.slice(0,6).map(e=>'<div><b>'+esc(e.time||'All day')+'</b> '+esc(e.title)+'</div>').join('')+(events.length>6?'<div>'+(events.length-6)+' more in Calendar</div>':'')+'</div>':'')
+}
+// One line: what is happening, suggestions to check, and a manual review.
+function followBar(note,n,below=''){
+ return '<div class="followTools"><div class="flex"><span class="meta grow" role="status">'+note+'</span>'
+  +(n?'<button class="primary" data-act="suggestions" title="Check AI suggestions">'+n+' suggestion'+(n===1?'':'s')+'</button>':'')
+  +btn('Sparkles','Review with AI','reviewStart','accent')+'</div>'+below+'</div>'
 }
 function followTools(){
- const waiting=folder==='Waiting for reply',n=suggestionsFor(folder).length
+ const n=suggestionsFor(folder).length
  const auto=!!options.model&&options.autoReview===true
- let note='Right-click '+(waiting?'a sent email and choose Track reply.':'a received email and choose Needs attention.')+' Items stay until you dismiss them.'
+ let note=options.model?'':'Items stay until you dismiss them'
  if(auto)note=assist.state==='error'?esc(assist.error)+' Folio will try again in a few minutes.'
-  :assist.left?'AI is checking new mail · '+assist.left+' left':'AI checks new mail in the background. You approve every change.'
- if(auto&&assist.failed)note+=' '+assist.failed+' could not be checked.'
- return '<div class="followTools"><div class="flex">'+icon('Sparkles','accent')+'<b>Follow-ups</b>'+grow+button('Review with AI','reviewStart')+'</div>'
-  +(n?button('Check '+n+' suggestion'+(n===1?'':'s'),'suggestions',true):'')
-  +'<div class="meta">'+note+'</div>'
-  +(auto&&assist.state==='error'?button('Try now','assistRetry'):!auto&&options.model?button('Check new mail automatically','autoReviewOn'):'')+'</div>'
+  :assist.left?'Checking new mail · '+assist.left+' left':'AI checks new mail'
+ if(auto&&assist.failed)note+=' · '+assist.failed+' could not be checked'
+ return followBar(note,n,auto&&assist.state==='error'?button('Try now','assistRetry'):!auto&&options.model?button('Check new mail automatically','autoReviewOn'):'')
 }
 // Due dates are plain local days, such as 2026-12-31. They have no time zone.
 const isoDay=(offset=0)=>{const d=new Date();d.setDate(d.getDate()+offset);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -1132,7 +1161,7 @@ function suggestionsFor(view){
 function followBadges(k,total){
  const count='<span class="count">'+(total||'')+'</span>'
  if(k!==TODAY&&k!=='Needs attention'&&k!=='Waiting for reply')return count
- const due=mail.filter(m=>m.due&&m.due<=isoDay()&&match(m,k)).length,n=suggestionsFor(k).length
+ const due=mail.filter(m=>m.due&&m.due<=isoDay()&&match(m,k)).length,n=k===TODAY?suggestionsFor(k).length:0
  return (n?'<span class="hintBadge" title="'+n+' AI suggestion'+(n===1?'':'s')+' to check">+'+n+'</span>':'')+(due?'<span class="count dueBadge" title="'+due+' due today or overdue">'+total+'</span>':count)
 }
 async function refreshAssist(data={}){
@@ -1337,15 +1366,19 @@ function hydrate(state){
  })
  for(const m of state.messages){
   const d=new Date(m.stamp*1000)
-  const key=localKey(d)
-  m.day=key===todayKey?'Today':key===prevKey?'Yesterday':days[Number(now.getFullYear()!==d.getFullYear())].format(d)
+  const dayKey=localKey(d)
+  m.day=dayKey===todayKey?'Today':dayKey===prevKey?'Yesterday':days[Number(now.getFullYear()!==d.getFullYear())].format(d)
   m.time=times.format(d)
   m.out=!!m.key||m.folder==='Sent'||(m.address&&m.address.toLowerCase()===addresses[m.acct]?.toLowerCase())
-  const addr=m.out?m.recipients:m.address
-  let who=m.out?(m.recipients||'No recipient'):m.name
-  if(!people.has(addr))people.set(addr,team.push([who,addr,people.size%palette.length,addr.split('@')[1]||''])-1)
-  m.p=people.get(addr)
-  if(m.out)m.to=m.recipients
+  // Mail to one person and from that person share a contact.
+  const to=m.out?splitAddresses(m.recipients||''):[]
+  const addr=m.out?(to.length===1?bareAddress(to[0]):m.recipients):m.address,key=addr.toLowerCase()
+  const who=m.out?(recipientName(m.recipients)||'No recipient'):m.name
+  if(!people.has(key))people.set(key,team.push([who,addr,people.size%palette.length,to.length>1?'':addr.split('@')[1]||''])-1)
+  m.p=people.get(key)
+  // Prefer a real name over a bare address, whichever message has it.
+  if(who&&team[m.p][0].toLowerCase()===key)team[m.p][0]=who
+  if(m.out)m.to=recipientName(m.recipients)
   m.wake=m.wakeAt?new Date(m.wakeAt).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):''
   m.parents=[]
   mail.push(m)
@@ -1911,6 +1944,14 @@ function bodyMatches(term,id){
 }
 
 const splitAddresses=v=>v.split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).map(x=>x.trim()).filter(Boolean)
+// "Vale, Ada" <ada@…>, bob@… reads as Vale, Ada +1.
+function recipientName(value){
+ const list=splitAddresses(value||'')
+ if(!list.length)return ''
+ const first=list[0],at=first.lastIndexOf('<')
+ const name=at>0?first.slice(0,at).trim().replace(/^"(.*)"$/,'$1').replace(/\\(.)/g,'$1').trim():''
+ return (name||bareAddress(first))+(list.length>1?' +'+(list.length-1):'')
+}
 const bareAddress=v=>(v.match(/<([^<>]*)>\s*$/)?.[1]??v).trim().toLowerCase()
 // Compare whole addresses. A longer address can contain a shorter one.
 function replyAllCc(m,own,to){
@@ -2133,7 +2174,7 @@ function smartTools(){
   +(!d.contact&&askModel()?(s.found.size?button('Summarise','smartSum'):'')+(s.expanded?'':button('Expand with AI','smartExpand')):'')
  const note=s.error||s.busy||(!d?'Searching…':(d.contact?d.contacts.length+' contact'+(d.contacts.length===1?'':'s'):d.scanned.toLocaleString()+' messages checked')+d.filters.map(x=>' · '+x).join(''))
  const answer=s.answer?'<div class="smartAnswer">'+esc(s.answer).replace(/\[(\d)\]/g,(x,n)=>s.sources[n-1]?'<button data-act="read:'+s.sources[n-1]+'" title="Open this email">'+x+'</button>':x)+'</div><div class="meta">AI summary of the newest '+s.sources.length+' · Check the emails</div>':''
- return '<div class="followTools smartTools"><div class="flex">'+icon('Sparkles','accent')+'<span title="'+esc(s.question)+'">'+esc(s.question)+'</span></div><div class="meta" role="status">'+esc(note)+'</div>'+(actions?'<div class="flex">'+actions+'</div>':'')+answer+'</div>'
+ return '<div class="followTools smartTools"><div class="flex"><span title="'+esc(s.question)+'">'+esc(s.question)+'</span></div><div class="meta" role="status">'+esc(note)+'</div>'+(actions?'<div class="flex">'+actions+'</div>':'')+answer+'</div>'
 }
 function askDialog(initial){
  const q=initial??query.value.trim()
@@ -2341,6 +2382,7 @@ function handleLive(k,v,el,m){
  case 'askSum':run(askSum());break
  case 'folders':folderDialog(+v);break
  case 'folderOp':run(folderOp(v,el));break
+ case 'moreViews':options.sidebar={...sidePrefs(),more:sidePrefs().more!==true};persist();navigation();break
  case 'fold':{
   const key=treeNodes[+v].key,set=new Set(options.openFolders||[])
   if(set.has(key))set.delete(key);else set.add(key)
@@ -2353,6 +2395,7 @@ function handleLive(k,v,el,m){
   })())
   break
  case 'previewSig':previewSignature();break
+ case 'logos':preferences.logos=!preferences.logos;logos.clear();persist();render();settings();break
  case 'autoImages':{
   preferences.autoImages=!preferences.autoImages
   loadedImages.clear();persist()
