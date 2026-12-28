@@ -109,7 +109,7 @@ What changes
   restarts. Cancel change removes a queued request. Actions already applied
   on the server can still be reflected on the next sync. Disabling two-way
   sync stops outgoing changes and cancels pending uploads for that mailbox.
-• SMTP sends only after confirmation. Folio checks for the exact Message-ID
+• SMTP sends when you choose Send. Folio checks for the exact Message-ID
   in Sent before adding a copy. Interrupted uploads are checked without a
   blind retry. Providers that delay or rewrite Sent copies can still cause
   duplicates. Never send a second email just to fix a missing Sent copy.
@@ -332,7 +332,8 @@ WORKING WITH MAIL
   after:2026-12-01 and ordinary words. A plus beside Views saves a search.
 • Up/down navigates. C composes, R replies, F forwards and E archives.
   Drop attachments into the composer. Drafts autosave locally after a pause.
-  Press Send to review the real recipients and confirm a real SMTP submission.
+  Send or Ctrl Enter submits the email at once. Folio asks first only when the
+  text mentions an attachment and no file is attached.
   Sending creates a local Sent copy. Check Bcc, reply-all and the From account.
   An ambiguous delivery is never retried automatically. Check with your mail
   provider before sending another copy.

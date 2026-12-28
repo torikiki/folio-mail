@@ -183,9 +183,9 @@ body.focus #app{grid-template-columns:1fr}body.focus :is(nav,aside,.handle){disp
 .treeLine{display:flex;align-items:center;padding-left:var(--indent);flex:none}
 .treeLine>.ic,.treeLine>.space{width:24px;flex:none}
 .treeLine>.ic .i,.entry[aria-expanded]>.i{width:12px;height:12px;color:var(--dim)}
-.treeLine>.navrow{padding-inline:4px;gap:4px;min-width:0}
+.treeLine>.navrow{flex:1 1 0;padding-inline:4px 12px;gap:4px;min-width:0}
 .treeLine>.navrow>.i{width:14px;flex:none}
-.mini .treeLine{padding:0}.mini .treeLine>.space{display:none}
+.mini .treeLine{padding:0}.mini .treeLine>.navrow{padding-inline:4px}.mini .treeLine>.space{display:none}
 .entry[aria-expanded]>.i{margin-top:3px;flex:none}
 .entry.childMail{margin-left:24px;width:calc(100% - 24px);border-left:1px solid var(--edge);padding:8px 12px 8px 16px;min-height:0}
 .entry.childMail.unread:before{left:6px;top:14px}

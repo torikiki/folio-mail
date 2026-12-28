@@ -119,8 +119,15 @@ function match(m,key,search=''){
  }
 }
 let treeNodes=[],openGroup=null,groups=new Map()
-function folderTree(){
+function unreadByFolder(){
+ const counts=new Map()
+ for(const m of mail)if(m.unread)counts.set(m.folder,(counts.get(m.folder)||0)+1)
+ return counts
+}
+function folderTree(unread){
  treeNodes=[]
+ // A collapsed folder includes the unread mail of the subfolders it hides.
+ const total=(node,deep)=>(node.f?unread.get('box:'+node.b.id+':'+node.f.id)||0:0)+(deep?[...node.children.values()].reduce((n,x)=>n+total(x,true),0):0)
  let out=''
  const accounts=boxes.filter(b=>b.kind==='imap'&&(!acct||acct===b.id))
  for(const b of accounts){
@@ -145,7 +152,7 @@ function folderTree(){
     const node=nodes.get(key)
     const i=treeNodes.push(node)-1,open=(options.openFolders||[]).includes(node.key),has=node.children.size>0
     const id=node.f?'box:'+b.id+':'+node.f.id:''
-    html+=`<div class="treeLine" ${sideAttr(key,group)} data-node="${i}" style="--indent:${Math.min(depth,6)*12}px">${has?btn(open?'ChevronDown':'ChevronRight',open?'Collapse':'Expand','fold:'+i):'<span class="space"></span>'}<button class="navrow ${id&&folder===id&&!mode?'on':''}" data-act="${id?'view:'+esc(id):'fold:'+i}" title="${esc(node.f?.name||node.name)}">${icon('Folder')}<span class="ell">${esc(node.name)}</span></button></div>`
+    html+=`<div class="treeLine" ${sideAttr(key,group)} data-node="${i}" style="--indent:${Math.min(depth,6)*12}px">${has?btn(open?'ChevronDown':'ChevronRight',open?'Collapse':'Expand','fold:'+i):'<span class="space"></span>'}<button class="navrow ${id&&folder===id&&!mode?'on':''}" data-act="${id?'view:'+esc(id):'fold:'+i}" title="${esc(node.f?.name||node.name)}">${icon('Folder')}<span class="ell">${esc(node.name)}</span>${grow}<span class="count">${total(node,!open)||''}</span></button></div>`
     if(has&&open)html+=draw(node.children,depth+1,node.key)
    }
    return html
@@ -213,7 +220,7 @@ function sideAttr(key,group){
 function sectionHead(key,text,add=''){
  return `<div class="section" ${sideAttr(key,'sections')}><span class="ell">${esc(text)}</span>${grow}${add}</div>`
 }
-function sidebarContent(line){
+function sidebarContent(line,unread){
  sideRows=new Map();sideLists=new Map()
  const pins=new Set(sidePrefs().pins||[])
  const register=(key,name,render,item=null)=>{
@@ -234,7 +241,7 @@ function sidebarContent(line){
  }
  const follow=group('follow',followKeys.map(k=>register('view:'+k,pretty(k),g=>line(k,k===TODAY?'CalendarDays':views[k],g))))
  const more=sidePrefs().more===true
- const tree=folderTree()
+ const tree=folderTree(unread)
  // Views people made themselves and the open one stay visible when the rest is folded away.
  const moreRows=group('views',Object.keys(views).filter(k=>!followKeys.includes(k)).map(k=>[k,register('view:'+k,pretty(k),g=>line(k,views[k],g))])
   .filter(([k])=>more||Object.hasOwn(custom,k)||!mode&&folder===k).map(([,key])=>key))
@@ -354,11 +361,12 @@ document.addEventListener('dragend',clearSideDrag)
 
 function navigation(){
  $('#modes').innerHTML=['Mail','CalendarDays','Users'].map((ic,i)=>btn(ic,modes[i],'mode:'+i,i===mode?'on':'')).join('')
+ const unread=unreadByFolder()
  const line=(k,ic,group)=>{
- let n=[TODAY,'Inbox','Unread','Drafts','Needs attention','Waiting for reply','Snoozed'].includes(k)?mail.filter(m=>match(m,k)&&(k!=='Inbox'||m.unread)).length:0
+ let n=[TODAY,'Inbox','Unread','Drafts','Needs attention','Waiting for reply','Snoozed'].includes(k)?mail.filter(m=>match(m,k)&&(k!=='Inbox'||m.unread)).length:k.startsWith('box:')?unread.get(k)||0:0
  return `<button ${sideAttr("view:"+k,group)} class="navrow ${mode===0&&!query.value&&folder===k?'on':''}" data-act="view:${esc(k)}" title="${esc(pretty(k))}">${ic?icon(ic):`<i class="dot" style="--color:${labels[k]}"></i>`}<span class="ell">${esc(pretty(k))}</span>${grow}${followBadges(k,n)}</button>`}
  const pos=nav.scrollTop
- nav.innerHTML=`<div class="navhead"><button data-act="accounts">${icon('Layers')}<span class="ell">${esc(accounts[acct])}</span>${icon('ChevronDown')}</button>${btn('SquarePen','New message (C)','compose','compose')}</div>`+sidebarContent(line)+`<div class="foot"><button class="grow syncFoot" data-act="syncInfo" title="Sync details"><i class="dot ${syncing?'active':syncState.phase==='partial'?'warn':''}"></i><span class="ell">${esc(statusText)}</span></button>${btn("RefreshCw","Sync all unlocked accounts","sync",syncing?"spin":"")}${btn('Rows3','Display density','density')}</div>`
+ nav.innerHTML=`<div class="navhead"><button data-act="accounts">${icon('Layers')}<span class="ell">${esc(accounts[acct])}</span>${icon('ChevronDown')}</button>${btn('SquarePen','New message (C)','compose','compose')}</div>`+sidebarContent(line,unread)+`<div class="foot"><button class="grow syncFoot" data-act="syncInfo" title="Sync details"><i class="dot ${syncing?'active':syncState.phase==='partial'?'warn':''}"></i><span class="ell">${esc(statusText)}</span></button>${btn("RefreshCw","Sync all unlocked accounts","sync",syncing?"spin":"")}${btn('Rows3','Display density','density')}</div>`
  nav.scrollTop=pos
 }
 const pre=m=>m.body.slice(0,500).replace(/^Hi [^,]*,\s*/,'').replace(/\s+/g,' ')
@@ -647,6 +655,8 @@ document.addEventListener('keydown',e=>{
  if(!answered)return
  e.stopImmediatePropagation()
  if(e.key==='Escape'){e.preventDefault();answered(false)}
+ // Holding Ctrl Enter to send must not also answer the question it opened.
+ else if(e.key==='Enter'&&(e.repeat||e.ctrlKey||e.metaKey))e.preventDefault()
  else if(e.key==='Tab'){
   e.preventDefault()
   const [no,yes]=$('#sure').querySelectorAll('button')
@@ -713,7 +723,7 @@ function settings(){
  <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
  <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.17.0 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.18.0 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -952,6 +962,15 @@ document.addEventListener('keydown',e=>{
  else if(query.value||e.target===query){query.blur();change(folder)}
  else action('back')
  return
+ }
+ if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)&&!e.shiftKey&&!e.altKey&&activeDraft&&shade.innerHTML){
+  const send=$('[data-act=send]')
+  if(!send||e.isComposing)return
+  e.preventDefault()
+  if(e.repeat||$('.modal').inert)return
+  if(send.disabled)toast(send.title)
+  else action('send')
+  return
  }
  if(shade.innerHTML||menu.style.display==='block')return
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(e.shiftKey)askDialog();else{query.focus();query.select()}return}
@@ -1985,7 +2004,7 @@ function compose(kind='compose',contact,aiBody=''){
  <div class="actions">${btn('Bold','Bold','format:bold')}${btn('Italic','Italic','format:italic')}${btn('Underline','Underline','format:underline')}${div}${btn('Paperclip','Attach files','upload')}${btn('PencilLine','Insert signature','signature')}${btn('Sparkles','Polish with local Ollama','polish','accent')}${grow}<span id="saved" class="meta"></span></div>
  <div id="body" role="textbox" aria-label="Message" contenteditable="true" class="field">${body}</div>
  <div id="chips"></div><div id="feedback"></div><hr><div class="flex">${btn('Trash2','Discard draft','discard')}${grow}${button('Save draft','save')}${button('Send','send',true)}</div>`,true)
- const allowed=()=>{const el=$('[data-act=send]');el.disabled=!box(+$('#from').value).smtp;el.title=el.disabled?'Set up SMTP in Accounts to send':'Review before sending'}
+ const allowed=()=>{const el=$('[data-act=send]');el.disabled=!box(+$('#from').value).smtp;el.title=el.disabled?'Set up SMTP in Accounts to send':'Send (Ctrl+Enter)'}
  allowed();$('#from').onchange=()=>{
   allowed()
   const el=$('#sigblock')
@@ -2046,7 +2065,31 @@ async function composeData(){
  msg.files=await Promise.all(a.files.map(([name,f])=>stableFile(name,f)))
  return msg
 }
+// Only what this person wrote can promise a file. Skip quoted mail, the signature and a reply's subject.
+function mentionsFile(){
+ const inline=/^(?:A|B|CODE|EM|I|S|SPAN|STRONG|U)$/
+ const read=n=>n.nodeType===3?n.nodeValue:n.nodeName==='BLOCKQUOTE'?' ':Array.from(n.childNodes||[],read).join('').replace(/^|$/g,inline.test(n.nodeName)?'':' ')
+ const words=n=>read(n).replace(/\s+/g,' ').trim()
+ const sig=document.createElement('div'),title=$('#title').value
+ sig.innerHTML=signatureMarkup(box(+$('#from').value).signature||'')
+ const text=words($('#body')).replace(words(sig),' ')+' '+(/^\s*(?:re|r|fwd?|i)\s*:/i.test(title)?'':title)
+ return /\b(?:attach(?:ed|es|ing|ments?)?|enclos(?:ed|ing|ures?)|alleg(?:at[aeio]|o|a|hi|hiamo|ar\w*|and\w*|her\w*))\b/i.test(text)
+}
+let autosave=null,sendQueued=false
 async function saveDraft(kind){
+ if(kind==='send'&&autosave){
+  // Sending right after typing meets the autosave. Wait for it instead of asking to try again.
+  if(sendQueued)return
+  const d=activeDraft
+  sendQueued=true
+  try{await autosave}finally{sendQueued=false}
+  if(d!==activeDraft)return
+ }
+ if(kind!=='auto'||saving)return storeDraft(kind)
+ autosave=storeDraft(kind)
+ try{await autosave}finally{autosave=null}
+}
+async function storeDraft(kind){
  if(!activeDraft)return
  if(saving){if(kind==='auto')markDirty();else toast('A save is in progress. Try again in a moment.');return}
  if(kind==='close'&&!dirty&&!activeDraft.saved){close();return}
@@ -2058,21 +2101,20 @@ async function saveDraft(kind){
    if(d.saved){await api('discard',{key:d.key,previous:d.previous});if(boxes.some(b=>b.syncDrafts))queueSync()}
    close();await reload();return
   }
+  if(kind==='send'){
+   if(!$('#to').value.trim()||!box(+$('#from').value).smtp)throw Error('Choose an SMTP account and recipient.')
+   if(!d.files.length&&mentionsFile()&&!await ask('This email mentions an attachment, but no file is attached. Send it anyway?','Send anyway')){markDirty();return}
+   $('.modal').inert=true
+   $('#saved').textContent='Sending…'
+  }
   dirty=false
   const payload=await composeData()
-  if(kind==='send'){
-   if(!payload.to||!box(payload.acct).smtp)throw Error('Choose an SMTP account and recipient.')
-   if(!payload.files.length&&/\b(attach(ed|ment)?|allegat[ioa])\b/i.test(payload.body.split('wrote')[0])&&!await ask('This email mentions an attachment. Continue without a file?','Continue')){markDirty();return}
-   const review=['From  '+fromLabel(box(payload.acct)),'To  '+payload.to,payload.cc?'Cc  '+payload.cc:'',payload.bcc?'Bcc  '+payload.bcc:'','Subject  '+payload.title,'Files  '+payload.files.length,...payload.files.map(x=>'  • '+x.name)].filter(Boolean).join('\n')
-   if(!await ask('Send this real email now?\n\n'+review,'Send')){markDirty();return}
-  }
   const id=await api('draft',payload)
   d.previous=payload.revision;d.saved=true
   if(box(payload.acct)?.syncDrafts&&kind!=='send')queueSync(kind==='auto'?12000:1200)
   if(kind==='auto'){$('#saved').textContent=dirty?'Editing…':'Saved locally';return}
   if(dirty){markDirty();return}
   if(kind==='send'){
-   document.querySelector('.modal').inert=true
    const r=await api('send',{...payload,confirmed:true})
    const b=payload.acct;if(box(b)?.twoWay)queueSync();close();acct=b;await reload();change('Sent')
    if(r.refused.length)modal('Some addresses were refused','<p class="error">'+esc(r.refused.join(', '))+'</p>')

@@ -1,5 +1,14 @@
 # Changelog
 
+## Folio 0.18.0 · 28 December 2026
+
+- Press Ctrl+Enter in the composer to send.
+- Send and Ctrl+Enter submit an email at once, without a review step. Folio asks first only when the
+  text or subject mentions an attachment and no file is attached. The check covers more Italian and
+  English wording and ignores quoted mail and your signature.
+- Sending while a draft is being saved waits for the save instead of asking you to try again.
+- Mail folders in the sidebar show their unread count. A collapsed folder includes its subfolders.
+
 ## Folio 0.17.0 · 25 December 2026
 
 - Today, Needs attention and Waiting for reply lead the sidebar. Unread, Flagged, People, Newsletters
