@@ -119,8 +119,15 @@ function match(m,key,search=''){
  }
 }
 let treeNodes=[],openGroup=null,groups=new Map()
-function folderTree(){
+function unreadByFolder(){
+ const counts=new Map()
+ for(const m of mail)if(m.unread)counts.set(m.folder,(counts.get(m.folder)||0)+1)
+ return counts
+}
+function folderTree(unread){
  treeNodes=[]
+ // A collapsed folder includes the unread mail of the subfolders it hides.
+ const total=(node,deep)=>(node.f?unread.get('box:'+node.b.id+':'+node.f.id)||0:0)+(deep?[...node.children.values()].reduce((n,x)=>n+total(x,true),0):0)
  let out=''
  const accounts=boxes.filter(b=>b.kind==='imap'&&(!acct||acct===b.id))
  for(const b of accounts){
@@ -145,7 +152,7 @@ function folderTree(){
     const node=nodes.get(key)
     const i=treeNodes.push(node)-1,open=(options.openFolders||[]).includes(node.key),has=node.children.size>0
     const id=node.f?'box:'+b.id+':'+node.f.id:''
-    html+=`<div class="treeLine" ${sideAttr(key,group)} data-node="${i}" style="--indent:${Math.min(depth,6)*12}px">${has?btn(open?'ChevronDown':'ChevronRight',open?'Collapse':'Expand','fold:'+i):'<span class="space"></span>'}<button class="navrow ${id&&folder===id&&!mode?'on':''}" data-act="${id?'view:'+esc(id):'fold:'+i}" title="${esc(node.f?.name||node.name)}">${icon('Folder')}<span class="ell">${esc(node.name)}</span></button></div>`
+    html+=`<div class="treeLine" ${sideAttr(key,group)} data-node="${i}" style="--indent:${Math.min(depth,6)*12}px">${has?btn(open?'ChevronDown':'ChevronRight',open?'Collapse':'Expand','fold:'+i):'<span class="space"></span>'}<button class="navrow ${id&&folder===id&&!mode?'on':''}" data-act="${id?'view:'+esc(id):'fold:'+i}" title="${esc(node.f?.name||node.name)}">${icon('Folder')}<span class="ell">${esc(node.name)}</span>${grow}<span class="count">${total(node,!open)||''}</span></button></div>`
     if(has&&open)html+=draw(node.children,depth+1,node.key)
    }
    return html
@@ -213,7 +220,7 @@ function sideAttr(key,group){
 function sectionHead(key,text,add=''){
  return `<div class="section" ${sideAttr(key,'sections')}><span class="ell">${esc(text)}</span>${grow}${add}</div>`
 }
-function sidebarContent(line){
+function sidebarContent(line,unread){
  sideRows=new Map();sideLists=new Map()
  const pins=new Set(sidePrefs().pins||[])
  const register=(key,name,render,item=null)=>{
@@ -234,7 +241,7 @@ function sidebarContent(line){
  }
  const follow=group('follow',followKeys.map(k=>register('view:'+k,pretty(k),g=>line(k,k===TODAY?'CalendarDays':views[k],g))))
  const more=sidePrefs().more===true
- const tree=folderTree()
+ const tree=folderTree(unread)
  // Views people made themselves and the open one stay visible when the rest is folded away.
  const moreRows=group('views',Object.keys(views).filter(k=>!followKeys.includes(k)).map(k=>[k,register('view:'+k,pretty(k),g=>line(k,views[k],g))])
   .filter(([k])=>more||Object.hasOwn(custom,k)||!mode&&folder===k).map(([,key])=>key))
@@ -354,11 +361,12 @@ document.addEventListener('dragend',clearSideDrag)
 
 function navigation(){
  $('#modes').innerHTML=['Mail','CalendarDays','Users'].map((ic,i)=>btn(ic,modes[i],'mode:'+i,i===mode?'on':'')).join('')
+ const unread=unreadByFolder()
  const line=(k,ic,group)=>{
- let n=[TODAY,'Inbox','Unread','Drafts','Needs attention','Waiting for reply','Snoozed'].includes(k)?mail.filter(m=>match(m,k)&&(k!=='Inbox'||m.unread)).length:0
+ let n=[TODAY,'Inbox','Unread','Drafts','Needs attention','Waiting for reply','Snoozed'].includes(k)?mail.filter(m=>match(m,k)&&(k!=='Inbox'||m.unread)).length:k.startsWith('box:')?unread.get(k)||0:0
  return `<button ${sideAttr("view:"+k,group)} class="navrow ${mode===0&&!query.value&&folder===k?'on':''}" data-act="view:${esc(k)}" title="${esc(pretty(k))}">${ic?icon(ic):`<i class="dot" style="--color:${labels[k]}"></i>`}<span class="ell">${esc(pretty(k))}</span>${grow}${followBadges(k,n)}</button>`}
  const pos=nav.scrollTop
- nav.innerHTML=`<div class="navhead"><button data-act="accounts">${icon('Layers')}<span class="ell">${esc(accounts[acct])}</span>${icon('ChevronDown')}</button>${btn('SquarePen','New message (C)','compose','compose')}</div>`+sidebarContent(line)+`<div class="foot"><button class="grow syncFoot" data-act="syncInfo" title="Sync details"><i class="dot ${syncing?'active':syncState.phase==='partial'?'warn':''}"></i><span class="ell">${esc(statusText)}</span></button>${btn("RefreshCw","Sync all unlocked accounts","sync",syncing?"spin":"")}${btn('Rows3','Display density','density')}</div>`
+ nav.innerHTML=`<div class="navhead"><button data-act="accounts">${icon('Layers')}<span class="ell">${esc(accounts[acct])}</span>${icon('ChevronDown')}</button>${btn('SquarePen','New message (C)','compose','compose')}</div>`+sidebarContent(line,unread)+`<div class="foot"><button class="grow syncFoot" data-act="syncInfo" title="Sync details"><i class="dot ${syncing?'active':syncState.phase==='partial'?'warn':''}"></i><span class="ell">${esc(statusText)}</span></button>${btn("RefreshCw","Sync all unlocked accounts","sync",syncing?"spin":"")}${btn('Rows3','Display density','density')}</div>`
  nav.scrollTop=pos
 }
 const pre=m=>m.body.slice(0,500).replace(/^Hi [^,]*,\s*/,'').replace(/\s+/g,' ')

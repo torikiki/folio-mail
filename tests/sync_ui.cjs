@@ -40,6 +40,26 @@ s+=`
  t.action('keepLocal:123')
  await new Promise(resolve=>setImmediate(resolve))
  assert.ok(requests.some(r=>r.opName==='keepLocal'&&r.ticket==='123'))
+ // Server folders show unread mail. A collapsed parent includes the subfolders it hides.
+ const box=(id,name)=>({id,name,role:'',sep:'/'})
+ const mailIn=(id,folder,unread)=>({...state.messages[0],id,folder:'box:2:'+folder,unread})
+ state.accounts[0].selected=['INBOX','Office','Office/North','Quiet']
+ state.accounts[0].boxes=[state.accounts[0].boxes[0],box('Office','Office'),box('Office/North','Office/North'),box('Quiet','Quiet')]
+ state.messages=[mailIn(11,'Office',true),mailIn(12,'Office/North',true),mailIn(13,'Office/North',true),mailIn(14,'Quiet',false)]
+ const badge=id=>{
+  const row=node('nav').innerHTML.split('<button ').find(x=>x.includes('data-act="view:box:2:'+id+'"'))
+  assert(row,id)
+  return row.match(/class="count">([^<]*)</)?.[1]
+ }
+ await t.reload(true)
+ assert.equal(badge('Office'),'3')
+ assert.equal(badge('Quiet'),'')
+ t.action('fold:0')
+ assert.equal(badge('Office'),'1')
+ assert.equal(badge('Office/North'),'2')
+ t.action('view:box:2:Office/North')
+ t.action('read:12')
+ assert.equal(badge('Office/North'),'1')
  console.log('Sync UI passed')
 })().catch(e=>{console.error(e);process.exitCode=1})
 `
