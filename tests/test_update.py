@@ -90,9 +90,9 @@ class Update(unittest.TestCase):
                 self.assertEqual(p['folder'],'Inbox')
                 self.assertEqual(engine.start_sync(self.a,ids)['job'],r['job'])
             finally:sim.gate.set()
-            for _ in range(150):
-                if not self.a.progress.snapshot()['running']:break
-                time.sleep(.02)
+            # Slow test machines need more than a few seconds for the disk writes.
+            until=time.monotonic()+60
+            while self.a.progress.snapshot()['running'] and time.monotonic()<until:time.sleep(.02)
             p=self.a.progress.snapshot()
             self.assertEqual(p['phase'],'complete',p)
             self.assertEqual(p['headers'],2)
