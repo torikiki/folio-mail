@@ -106,4 +106,5 @@ class Writing(unittest.TestCase):
     def test_clean(self):
         self.assertEqual(writing.clean('Subject: Re: Order\n\nHi Ada'),'Hi Ada')
         self.assertEqual(writing.clean('```\nHi Ada\n```'),'Hi Ada')
+        self.assertEqual(writing.clean('*   **Who:** Ada\n- 3 * 4 ** 2\n2 - 1'),'• Who: Ada\n• 3 * 4 ** 2\n2 - 1')
 if __name__=='__main__':unittest.main()

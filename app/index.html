@@ -257,6 +257,7 @@ body.focus #app{grid-template-columns:1fr}body.focus :is(nav,aside,.handle){disp
 .askSummary{background:var(--field)}
 .askHit{display:block;width:100%;text-align:left;padding:12px 8px;border-top:1px solid var(--edge);overflow-wrap:anywhere;line-height:1.5}
 .askHit>span,.askHit small{display:block;color:var(--muted);font-weight:400}
+.askHit>span:not(.flex){white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}.summaryText{white-space:pre-line}
 .askHit>.flex{display:flex;color:var(--a)}.askHit strong{display:block;margin:4px 0}
 .askHit time{white-space:nowrap;flex:none;font-size:var(--meta)}
 .askHit small{margin-top:4px}

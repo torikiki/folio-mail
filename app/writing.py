@@ -95,6 +95,8 @@ def clean(text):
     """Remove wrapping that small models add around an answer."""
     text = re.sub(r'(?s)^<think>.*?</think>', '', text.strip()).strip()
     text = re.sub(r'(?s)^```\w*\n(.*)\n```$', r'\1', text)
+    text = re.sub(r'\*\*(?=\S)(.+?)(?<=\S)\*\*', r'\1', text)
+    text = re.sub(r'(?m)^[ \t]*[*•-][ \t]+', '• ', text)
     return re.sub(r'(?i)^(?:subject|oggetto)\s*:[^\n]*\n+', '', text).strip()
 
 def write(store, p):
