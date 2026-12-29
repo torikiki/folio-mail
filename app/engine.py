@@ -163,6 +163,7 @@ class Store:
     def __init__(self,path):
         self.path=path
         self.keys={}
+        self.feeds={}
         self.progress=Progress()
         self.sync_queue={}
         self.flushing=None
@@ -344,9 +345,15 @@ def displaybox(s):
         try: return base64.b64decode(v+'===').decode('utf-16be')
         except Exception: return m[0]
     return re.sub(r'&([A-Za-z0-9+,]*)-',decode,s)
+GMAIL=('imap.gmail.com','imap.googlemail.com')
+# Gmail has no archive folder. Archived mail is what All Mail holds beyond these places.
+GMAIL_ARCHIVE='"-in:inbox -in:sent -in:drafts"'
+def gmail(host):
+    return str(host or '').lower() in GMAIL
 def list_boxes(cl):
     status,lines=cl.list()
     check(status=='OK','Could not list folders.')
+    google=gmail(getattr(cl,'host',''))
     hidden=[]
     boxes={'INBOX':dict(id='INBOX',name='Inbox',role='Inbox')}
     for raw in lines or []:
@@ -363,11 +370,14 @@ def list_boxes(cl):
         if not name.isascii():continue
         if b'\\noselect' in r[1].lower():
             hidden.append(name);continue
+        # Starred and Important only repeat mail that is in other Gmail folders.
+        if google and {b'\\flagged',b'\\important'} & set(r[1].lower().split()):continue
         role=next((x for x in ('Sent','Archive','Trash','Drafts') if ('\\'+x.lower()).encode() in r[1].lower().split()),'')
-        if not role and name.lower() in ('sent','sent items','posta inviata','sent messages'): role='Sent'
+        if google and b'\\all' in r[1].lower().split():role='Archive'
+        if not role and not google and name.lower() in ('sent','sent items','posta inviata','sent messages'): role='Sent'
         protected=bool(role or b'\\haschildren' in r[1].lower() or set(r[1].lower().split()) & {b'\\all',b'\\junk',b'\\flagged',b'\\important'} or name.lower() in ('trash','archive','drafts','spam','junk','bozze','cestino','archivio','posta indesiderata'))
         leaf=displaybox(name).lower().split(sep)[-1] if sep else displaybox(name).lower()
-        if not role:role={'trash':'Trash','deleted items':'Trash','posta eliminata':'Trash','cestino':'Trash',
+        if not role and not google:role={'trash':'Trash','deleted items':'Trash','posta eliminata':'Trash','cestino':'Trash',
               'archive':'Archive','archivio':'Archive','drafts':'Drafts','bozze':'Drafts','sent':'Sent',
               'sent items':'Sent','posta inviata':'Sent','sent messages':'Sent'}.get(leaf,'') if not sep or sep not in name or name.upper().startswith('INBOX'+sep) else ''
         protected=bool(protected or role)
@@ -433,6 +443,8 @@ def register(store,p):
         check(old.get('smtp')==a['smtp'] or p.get('password') or not a['smtp'],'Re-enter the password for a new SMTP server.')
     a['fromName']=sender_name(p.get('fromName',old.get('fromName','') if idx else ''))
     pw=p.get('password') or (store.password(idx) if idx else '')
+    # Google shows app passwords in four groups. The spaces are not part of them.
+    if gmail(a['host']) and re.fullmatch(r'\s*(?:[a-z]{4}\s+){3}[a-z]{4}\s*',pw or ''):pw=re.sub(r'\s','',pw)
     check(pw and not re.search(r'[\r\n\x00]',pw),'Enter a password or app password.')
     with imap(a,pw) as cl: a['boxes']=list_boxes(cl)
     if a['smtp']:
@@ -542,7 +554,8 @@ def scan_folder(store,cl,a,box):
     import fast
     marker=fast.marker(cl,a,box)
     validity=examine(cl,box['id'])
-    typ,rows=cl.uid('SEARCH',None,'UNDELETED')
+    archive=gmail(a['host']) and box['role']=='Archive'
+    typ,rows=cl.uid('SEARCH',None,'UNDELETED',*(['X-GM-RAW',GMAIL_ARCHIVE] if archive else []))
     check(typ=='OK' and rows and rows[0] is not None,'Could not enumerate mailbox.')
     allids=sorted(int(v) for v in rows[0].split())
     with store.db() as c:
@@ -622,6 +635,14 @@ def sync_box(store,cl,a,box,plan,progress,reselect):
         if box['role']=='Drafts':
             c.execute("""delete from message where acct=? and box=? and json_extract(data,'$.mid') in
                        (select mid from mirrors where acct=?)""",(idx,'imap:'+box['id'],idx))
+        if box['role']=='Sent' and gmail(a['host']):
+            # Gmail files sent mail by itself. Keep the local copy, with its follow-up, in place of the download.
+            for old,new,uid in c.execute("""select l.id,m.id,m.uid from message l join message m on m.acct=l.acct and m.box=?
+                    and json_extract(m.data,'$.mid')=json_extract(l.data,'$.mid')
+                    where l.acct=? and l.box='sent' and json_extract(l.data,'$.mid')!=''
+                    and not exists(select 1 from outgoing where acct=l.acct and key=l.uid)""",('imap:'+box['id'],idx)).fetchall():
+                c.execute('delete from message where id=?',(new,))
+                c.execute('update message set box=?,validity=?,uid=? where id=?',('imap:'+box['id'],validity,uid,old))
     if marker and progress.snapshot()['skipped']==skipped:
         import fast
         store.set(fast.key(a,box),marker)

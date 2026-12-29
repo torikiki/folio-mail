@@ -216,6 +216,8 @@ def sent_copies(s,cl,a):
     validity=select(cl,name)
     for key,mid,attempted in keys:
         found=matches(cl,mid)
+        # Gmail files sent mail by itself, sometimes a little later. Never upload a second copy.
+        if not found and engine.gmail(a['host']):continue
         if not found:
             check(not attempted,'Sent copy unverified. Check webmail. No second upload or SMTP retry was attempted.')
             with s.db() as c:

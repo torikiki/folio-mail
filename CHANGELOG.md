@@ -1,5 +1,14 @@
 # Changelog
 
+## Folio 0.18.6 · 29 December 2026
+
+- The inbox and folders scroll as one continuous list. There are no more pages.
+- Connect Gmail or Apple iCloud Mail in Settings > Accounts. Folio fills in the servers and shows how to create
+  the app password that Google and Apple require. iCloud calendars are found automatically.
+- Gmail: Archive shows only archived mail, not a second copy of all mail, and sent mail is not stored twice.
+- Add a Google or Microsoft calendar in Settings > Calendars with its private link. Events are read-only.
+  The link is stored with Windows account protection and is left out of exported settings.
+
 ## Folio 0.18.5 · 29 December 2026
 
 - Search by meaning in Ask mail, in Italian and English. Describe what an email said, without its words or its
