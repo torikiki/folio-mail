@@ -1,4 +1,4 @@
-Folio 0.18.0 · Windows x64 · 28 December 2026
+Folio 0.18.1 · Windows x64 · 29 December 2026
 
 First launch
 

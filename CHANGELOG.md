@@ -1,5 +1,11 @@
 # Changelog
 
+## Folio 0.18.1 · 29 December 2026
+
+- Updated both themes with clearer unread, selection and focus states.
+- Increased the type scale for messages and previews. Adjust type size and density separately in Settings.
+- Refined spacing for accounts, folders, attachments and actions. Reply controls adapt to the reading pane width.
+
 ## Folio 0.18.0 · 28 December 2026
 
 - Press Ctrl+Enter in the composer to send.
