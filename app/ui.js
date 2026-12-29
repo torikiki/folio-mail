@@ -126,6 +126,41 @@ function unreadByFolder(){
  for(const m of mail)if(m.unread)counts.set(m.folder,(counts.get(m.folder)||0)+1)
  return counts
 }
+// Unread mail in one sidebar folder. With deep, it also covers the subfolders, including collapsed ones.
+function unreadIn(key,deep=false){
+ const keys=new Set()
+ if(key.startsWith('view:')){
+  const k=key.slice(5)
+  if(!Object.hasOwn(folders,k)||k==='Drafts')return []
+  keys.add(k)
+ }
+ const [,id,path]=/^(?:view:box|branch):(\d+)[:|]([^]*)$/.exec(key)||[]
+ const b=deep&&id&&box(+id)
+ if(b){
+  const selected=new Set(b.selected),own=b.boxes.find(f=>f.id===path)
+  for(const f of b.boxes){
+   const sep=f.sep??'/',parent=key.startsWith('branch:')?path.slice(sep.length):own?.name
+   if(sep&&parent&&!f.role&&selected.has(f.id)&&f.name.startsWith(parent+sep))keys.add('box:'+b.id+':'+f.id)
+  }
+ }
+ return mail.filter(m=>m.unread&&keys.has(m.folder)&&(!acct||m.acct===acct))
+}
+function saveUnread(ids,unread){
+ pending=pending.then(()=>api('patchMany',{ids,values:{unread}})).then(queued=>{if(queued)queueSync()}).catch(e=>{
+  failure(e)
+  setTimeout(()=>reload(true).catch(failure),0)
+ })
+}
+function markRead(rows){
+ if(!rows.length)return
+ const ids=new Set(rows.map(m=>m.id))
+ const set=unread=>{
+  for(const m of mail)if(ids.has(m.id))m.unread=unread
+  saveUnread([...ids],unread);render()
+ }
+ set(false)
+ undoToast(ids.size+(ids.size===1?' message':' messages')+' marked as read',()=>set(true))
+}
 function folderTree(unread){
  treeNodes=[]
  // A collapsed folder includes the unread mail of the subfolders it hides.
@@ -286,6 +321,9 @@ function sideMenu(el,anchor){
  const items=[]
  sideContext={key,group}
  const option=(title,act,ic)=>items.push([title,'sidebar:'+act,ic])
+ const own=unreadIn(key).length,all=unreadIn(key,true).length
+ if(own)option('Mark all as read','read','MailOpen')
+ if(all>own)option(own?'Mark all as read, with subfolders':'Mark subfolders as read','readDeep','MailOpen')
  const pinned=sidePrefs().pins?.includes(key)
  if(row)option(pinned?'Unpin from top':'Pin to top',pinned?'unpin':'pin','Pin')
  if(i>0)option('Move up','up','ChevronUp')
@@ -318,6 +356,7 @@ async function sideAction(cmd){
  const {key,group}=sideContext,prefs={...sidePrefs()},ids=sideLists.get(group)||[]
  sideContext=null
  if(cmd==='up'||cmd==='down')return reorderSide(group,key,ids[ids.indexOf(key)+(cmd==='up'?-1:1)])
+ if(cmd==='read'||cmd==='readDeep')return markRead(unreadIn(key,cmd==='readDeep'))
  if(cmd==='delete')return removeQuestion(sideRows.get(key)?.item)
  if(cmd==='manage'){
   const [,,id,...path]=key.split(':')
@@ -432,14 +471,19 @@ function dismiss(rows){
  saveDismissal([...ids],true)
  clearRange();render()
  if(!current())root.classList.remove('reading')
- toast((rows.length===1?'Dismissed':rows.length+' dismissed')+' from '+pretty(folder))
+ undoToast((rows.length===1?'Dismissed':rows.length+' dismissed')+' from '+pretty(folder),()=>{
+  for(const m of mail)if(ids.has(m.id))m.dismissed=false
+  saveDismissal([...ids],false)
+  render()
+ })
+}
+function undoToast(text,revert){
+ toast(text)
  const undo=document.createElement('button')
  undo.textContent='Undo'
  undo.onclick=()=>{
   clearTimeout(toastTimer);$('#toast').style.display='none';undo.remove()
-  for(const m of mail)if(ids.has(m.id))m.dismissed=false
-  saveDismissal([...ids],false)
-  render()
+  revert()
  }
  $('#toast').append(undo)
  clearTimeout(toastTimer)
@@ -566,7 +610,7 @@ function list(reset){
   if(row.open&&row.items.length>1)text+=row.items.map(m=>entry(m,null,true)).join('')
  })
 
- side.innerHTML=`<div class="panehead"><h2 class="ell">${picked.size>1?picked.size+' selected':esc(name)}</h2>${picked.size>1?btn('Ellipsis','Selection actions','bulkMenu')+btn('X','Clear selection','clearRange'):'<span class="count">'+rows.length+'</span>'}${grow}${btn('ListFilter','Filter · '+filter,'filter',filter==='All mail'?'':'on')}${btn(reverse?'ArrowUpNarrowWide':'ArrowDownWideNarrow','Reverse order','sort',reverse?'on':'')}</div>`+(filter!=='All mail'?`<button class="option on" data-act="filterBy:All mail">${filter}${grow}${icon('X','small')}</button>`:'')+(today?todayTools():canDismiss?followTools():smartView()&&!q?smartTools():'')+paging+`<div class="scroll">${text||'<div class="empty">'+(today&&filter==='All mail'?icon('CircleCheck')+'Nothing to do today':icon('Inbox')+'No matching mail'+(canDismiss&&filter==='All mail'?'<p class="tip">'+(folder==='Waiting for reply'?'Right-click a sent email and choose Track reply.':'Right-click a received email and choose Needs attention.')+'</p>':''))+'</div>'}</div>`
+ side.innerHTML=`<div class="panehead"><h2 class="ell">${picked.size>1?picked.size+' selected':esc(name)}</h2>${picked.size>1?btn('Ellipsis','Selection actions','bulkMenu')+btn('X','Clear selection','clearRange'):'<span class="count">'+rows.length+'</span>'}${grow}${!q&&picked.size<2&&unreadIn('view:'+folder).length?btn('MailOpen','Mark all as read','markRead'):''}${btn('ListFilter','Filter · '+filter,'filter',filter==='All mail'?'':'on')}${btn(reverse?'ArrowUpNarrowWide':'ArrowDownWideNarrow','Reverse order','sort',reverse?'on':'')}</div>`+(filter!=='All mail'?`<button class="option on" data-act="filterBy:All mail">${filter}${grow}${icon('X','small')}</button>`:'')+(today?todayTools():canDismiss?followTools():smartView()&&!q?smartTools():'')+paging+`<div class="scroll">${text||'<div class="empty">'+(today&&filter==='All mail'?icon('CircleCheck')+'Nothing to do today':icon('Inbox')+'No matching mail'+(canDismiss&&filter==='All mail'?'<p class="tip">'+(folder==='Waiting for reply'?'Right-click a sent email and choose Track reply.':'Right-click a received email and choose Needs attention.')+'</p>':''))+'</div>'}</div>`
  side.querySelector('.scroll').scrollTop=old
 }
 
@@ -725,7 +769,7 @@ function settings(){
  <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
  <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.18.2 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.18.3 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -762,6 +806,7 @@ function action(a,el){
   if(rows.length>1)applyBulk(v,el);else move(v)
   break
  }
+ case 'markRead':markRead(unreadIn('view:'+folder));break
  case 'dismiss':dismiss(v?[byID(v)]:picked.size>1?visible.filter(t=>picked.has(t.id)):[m]);break
  case 'bulk':applyBulk(v,el);break
  case 'bulkLabel':applyBulk('tag',el,v);break

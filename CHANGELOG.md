@@ -1,5 +1,13 @@
 # Changelog
 
+## Folio 0.18.3 · 29 December 2026
+
+- Unread mail stands out: bold sender and subject on a tinted row. Read mail uses lighter, regular text.
+- Right-click a folder and choose Mark all as read, with or without its subfolders. The open folder has
+  the same button above its list. Undo is available for eight seconds. Two-way accounts also update
+  the server.
+- Icons, avatars and headings are smaller. Icons follow the text size chosen in Settings.
+
 ## Folio 0.18.2 · 29 December 2026
 
 - Choose from four text sizes in Settings: Extra small, Small, Standard and Large. The first three are

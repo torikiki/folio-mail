@@ -60,6 +60,44 @@ s+=`
  t.action('view:box:2:Office/North')
  t.action('read:12')
  assert.equal(badge('Office/North'),'1')
+ // Right-click a folder to mark it as read, with or without the subfolders. Undo restores the same mail.
+ const buttons=[]
+ env.document.createElement=()=>{const b={remove(){}};buttons.push(b);return b}
+ node('#toast').append=()=>{}
+ const context=side=>{
+  const row={dataset:{side,group:'tree:2:root'},getBoundingClientRect:()=>({left:0,bottom:0})}
+  handlers.contextmenu({target:{closest:q=>q.includes('data-side')?row:null},clientX:1,clientY:1,preventDefault(){}})
+  return node('#menu').innerHTML
+ }
+ const unread=()=>Array.from(t.rows()).filter(m=>m.unread).map(m=>m.id).sort().join()
+ const office=['Office','Office/North','Office/North/Deep'],accountBoxes=state.accounts[0]
+ accountBoxes.selected=['INBOX',...office,'Office2','Teams/A'];accountBoxes.boxes=[accountBoxes.boxes[0],...[...office,'Office2','Teams/A'].map(x=>box(x,x))]
+ state.messages=[mailIn(21,'Office',true),mailIn(22,'Office/North',true),mailIn(23,'Office/North/Deep',true),mailIn(24,'Office2',true),mailIn(25,'Teams/A',true),mailIn(26,'Office',false)]
+ await t.reload(true)
+ assert.equal(unread(),'21,22,23,24,25')
+ t.close()
+ let shown=context('view:box:2:Office')
+ assert.match(shown,/sidebar:read"/);assert.match(shown,/sidebar:readDeep"/)
+ t.action('sidebar:read');await t.drain()
+ const last=()=>{const r=requests.filter(r=>r.opName==='patchMany').at(-1);return r.ids.join()+' '+r.values.unread}
+ assert.equal(last(),'21 false')
+ assert.equal(unread(),'22,23,24,25')
+ buttons.at(-1).onclick();await t.drain()
+ assert.equal(last(),'21 true')
+ assert.equal(unread(),'21,22,23,24,25')
+ context('view:box:2:Office');t.action('sidebar:readDeep');await t.drain()
+ assert.equal(unread(),'24,25','a similar folder name is not a subfolder')
+ assert.doesNotMatch(context('view:box:2:Office'),/sidebar:read/)
+ shown=context('branch:2|/Teams')
+ assert.doesNotMatch(shown,/sidebar:read"/)
+ t.action('sidebar:readDeep');await t.drain()
+ assert.equal(unread(),'24')
+ // The open folder has the same command above its list.
+ t.action('view:box:2:Office2')
+ assert.match(node('aside').innerHTML,/data-act="markRead"/)
+ t.action('markRead');await t.drain()
+ assert.equal(unread(),'')
+ assert.doesNotMatch(node('aside').innerHTML,/data-act="markRead"/)
  console.log('Sync UI passed')
 })().catch(e=>{console.error(e);process.exitCode=1})
 `
