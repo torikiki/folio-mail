@@ -17,7 +17,7 @@ def values(a):
     prefs=a.get('appearance',{})
     density=prefs.get('density','Compact')
     size=prefs.get('size','Small')
-    check(density in ('Dense','Compact','Relaxed') and size in ('Extra small','Small','Standard'),'Unknown display settings.')
+    check(density in ('Dense','Compact','Relaxed') and size in ('Extra small','Small','Standard','Large'),'Unknown display settings.')
     layout=a.get('layout',{})
     settings=dict(appearance=dict(density=density,size=size,faces=prefs.get('faces',True) is True),
                   layout=dict(mini=layout.get('mini') is True,nav=integer(layout.get('nav',0),0,300),

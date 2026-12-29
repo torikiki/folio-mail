@@ -61,14 +61,16 @@ const custom={},modes=['Mail','Calendar','Contacts']
 let folder='Inbox',mode=0,acct=0,sel=0,filter='All mail',reverse=false,visible=[],expanded=new Set(),brief=false,toastTimer,activeDraft=null,src=null,month=new Date().getMonth(),year=new Date().getFullYear()
 let preferences={theme:'Dark',density:'Compact',size:'Small',faces:true,autoImages:false,logos:false}
 
+// Interface and message text, in pixels.
+const textSizes={'Extra small':[11,12],Small:[12,13],Standard:[13,14],Large:[14,16]}
 function apply(){
  document.body.classList.toggle('light',preferences.theme==='Light')
  const {density,size}=preferences
  document.body.classList.toggle('tight',density==='Dense')
  document.body.classList.toggle('roomy',density==='Relaxed')
- doc.style.setProperty('--size',size==='Standard'?'14px':size==='Extra small'?'12px':'13px')
- doc.style.setProperty('--body',size==='Standard'?'16px':size==='Extra small'?'14px':'15px')
-
+ const [ui,body]=textSizes[size]||textSizes.Small
+ doc.style.setProperty('--size',ui+'px')
+ doc.style.setProperty('--body',body+'px')
 }
 apply()
 const narrow=()=>window.innerWidth<=800
@@ -719,7 +721,7 @@ async function backups(manual=false){
 }
 function settings(){
  const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}" aria-pressed="${preferences[key]===v}">${v}</button>`).join('')
- modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div>${desktopMode?button('Desktop settings','desktop'):''}<div class="section">Theme</div><div class="flex">${choices('theme',['Dark','Light'])}</div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Type size</div><div class="flex">${choices('size',['Extra small','Small','Standard'])}</div><hr><button class="option" data-act="faces" role="switch" aria-checked="${preferences.faces}">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button>
+ modal('Settings',`<div class='flex'><button class='secondary' data-act='manage'>Accounts</button><button class='secondary' data-act='import'>Import .eml</button><button class='secondary' data-act='ai'>Local AI</button><button class='secondary' data-act='calendar'>Calendars</button></div>${desktopMode?button('Desktop settings','desktop'):''}<div class="section">Theme</div><div class="flex">${choices('theme',['Dark','Light'])}</div><div class="section">Density</div><div class="flex">${choices('density',['Dense','Compact','Relaxed'])}</div><div class="section">Text size</div><div class="flex">${choices('size',Object.keys(textSizes))}</div><hr><button class="option" data-act="faces" role="switch" aria-checked="${preferences.faces}">${icon('Users')}Sender avatars${grow}${icon(preferences.faces?'Check':'Minus')}</button>
  <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
  <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>

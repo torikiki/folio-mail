@@ -30,6 +30,17 @@ async function test(line){
  assert(safe.includes('src="https://other.invalid/private.png"'))
  assert(safe.includes('referrerpolicy="no-referrer"')&&!safe.includes('onload='))
  assert(!w.markup('<img src="http://other.invalid/unsafe.png">',{id:4}).includes('src='))
+ // Each text size is larger than the last, applies at once and is saved.
+ const px=key=>parseInt(w.document.documentElement.style.getPropertyValue(key))
+ assert.deepEqual([px('--size'),px('--body')],[12,13])
+ let previous=[0,0]
+ for(const size of ['Extra small','Small','Standard','Large']){
+  click('size:'+size);await w.drain()
+  assert(px('--size')>previous[0]&&px('--body')>previous[1],size)
+  previous=[px('--size'),px('--body')]
+  assert.equal($('[data-act="size:'+size+'"]').getAttribute('aria-pressed'),'true')
+  assert.equal((await post({opName:'state'})).settings.appearance.size,size)
+ }
  click('autoImages');await w.drain()
  assert.equal((await post({opName:'state'})).settings.appearance.autoImages,true)
  // Even when enabled, a message that was never opened stays blocked.
@@ -121,6 +132,7 @@ async function test(line){
  const transfer=await post({opName:'exportSettings'})
  assert.equal(transfer.format,'Folio settings')
  assert.equal(transfer.settings.appearance.autoImages,false)
+ assert.equal(transfer.settings.appearance.size,'Large')
  transfer.settings.appearance.density='Dense'
  const picker=$('#transferFile')
  Object.defineProperty(picker,'files',{value:[{size:512,text:async()=>JSON.stringify(transfer)}]})
