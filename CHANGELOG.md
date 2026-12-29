@@ -1,5 +1,27 @@
 # Changelog
 
+## Folio 0.18.5 · 29 December 2026
+
+- Search by meaning in Ask mail, in Italian and English. Describe what an email said, without its words or its
+  sender, and see the best matches first. AI can then pick the emails that answer
+  your question. Folio adds the sender and date and checks each quote. Turn it on in Settings >
+  Local AI. It needs a second, small Ollama model and reads your downloaded mail once in the background.
+- Draft reply asks what you want to say, for example "Yes, but only from Tuesday". It is optional. AI now also
+  knows who you are, who wrote each message and when, and answers in the language of the email.
+- AI marks facts that only you know with [?]. Folio warns you if one is still there when you send.
+- Polish changes only the text you wrote. The signature and quoted mail stay as they are.
+- Long emails are no longer cut without notice. Folio tells you when AI did not read the whole conversation,
+  and never replaces a draft with an unfinished answer.
+
+## Folio 0.18.4 · 29 December 2026
+
+- Daily backups are much smaller. They hold what your mail server does not: settings, drafts, imported mail,
+  labels and follow-ups. Synced mail downloads again after a restore. Turn on Include all synced mail to keep
+  full copies, for example of mail that is deleted from the server.
+- Choose where backups are kept in Settings > Backups, and whether to keep the latest 1, 2 or 7 daily
+  copies. Folio warns when the chosen drive is not connected. README.txt explains how to restore a copy.
+- Sender avatars are slightly smaller. Conversations and the emails inside them now show them too.
+
 ## Folio 0.18.3 · 29 December 2026
 
 - Unread mail stands out: bold sender and subject on a tinted row. Read mail uses lighter, regular text.

@@ -141,7 +141,7 @@ class Local(unittest.TestCase):
             server=conn.return_value
             server.getresponse.return_value.status=200
             server.getresponse.return_value.read.return_value=b'{"message":{"content":"Local test"}}'
-            self.assertEqual(services.ollama(dict(task='summary',text='Test',model='qwen3:8b')),'Local test')
+            self.assertEqual(services.ollama(dict(task='evidence',text='Test',model='qwen3:8b')),'Local test')
             self.assertEqual(conn.call_args.args,('127.0.0.1',11434))
     def test_session_login(self):
         idx=self.s.register(dict(address='me@example.test',host='imap.example.test'),'session-secret')

@@ -600,7 +600,7 @@ function list(reset){
   const tags=canDismiss?followTags(m,today):''
   const active=(!many||!row.open)&&(picked.size?picked.has(m.id):sel===m.id)
   return `<div tabindex="0" role="button" aria-pressed="${active}" class="entry ${child?'childMail':''} ${(many?row.items.some(x=>x.unread):m.unread)?'unread':''} ${active?'chosen':''}" data-act="${many?'bundle':'read'}:${m.id}" ${many?'aria-expanded="'+row.open+'"':''}>
- ${many?icon(row.open?'ChevronDown':'ChevronRight'):preferences.faces&&!child?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${accountBadge(m)}${many?'<span class="threadnum">'+row.items.length+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}<time title="${m.day} · ${m.time}">${byDue?(m.day==='Today'?m.time:m.day):(child?m.day+' · ':'')+m.time}</time></div>
+ ${preferences.faces?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${accountBadge(m)}${many?'<span class="threadnum">'+row.items.length+icon(row.open?'ChevronDown':'ChevronRight')+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}<time title="${m.day} · ${m.time}">${byDue?(m.day==='Today'?m.time:m.day):(child?m.day+' · ':'')+m.time}</time></div>
  ${tags?'<div class="tagged"><div class="ell subject">'+esc(second)+'</div>'+tags+'</div>':'<div class="ell subject">'+esc(second)+'</div>'}${child?'':'<div class="ell snippet">'+esc(m.partial?"Header only · "+bytes(m.partial):pre(m))+'</div>'}</div>${canDismiss?btn('Check','Dismiss from '+pretty(folder)+' (D)','dismiss:'+m.id,'dismissRow'):''}</div>`
  }
  rows.slice(from,from+150).forEach(row=>{
@@ -645,7 +645,7 @@ function readMessage(){
  return `<article class="message"><div class="info">${avatar(p)}<div class="grow"><div class="ell"><b>${p===-1?'Me':esc(name)}</b> <span class="meta">&lt;${esc(p===-1?addresses[m.acct]:address)}&gt;</span></div><button class="small" data-act="details:${source.id}">to ${p===-1?esc(m.to||team[m.p][0]):'me'} ${icon('ChevronDown')}</button></div><time>${date}</time>${source.partial?'':btn('Code','View source','source:'+source.id)}${latest?'':btn('ChevronUp','Collapse','history:'+i)}</div>
  ${files(source)}${displayMessage(source,latest?body:source.body)}</article>`
  }
- main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}${followView()?grow+'<button class="dismissMail" data-act="dismiss" title="Dismiss from '+pretty(folder)+' (D)">'+icon("Check")+'Dismiss</button>':trackButton(m)}${dueButton(m)}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b></div>'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
+ main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}${followView()?grow+'<button class="dismissMail" data-act="dismiss" title="Dismiss from '+pretty(folder)+' (D)">'+icon("Check")+'Dismiss</button>':trackButton(m)}${dueButton(m)}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b>'+(m.summaryCut?'<span class="meta">Long conversation. AI did not read all of it.</span>':'')+'</div><div class="summaryText">'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div></div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
  <div class="replybar"><div class="respond">${draft?`<button class="secondary" data-act="edit">${icon('SquarePen')}Continue draft</button>`:`<button class="secondary" data-act="reply" title="Reply (R)">${icon('Reply')}Reply</button><button class="secondary" data-act="replyall" aria-label="Reply all" title="Reply all">${icon('ReplyAll')}<span>Reply all</span></button><button class="secondary" data-act="forward" aria-label="Forward" title="Forward (F)">${icon('Forward')}<span>Forward</span></button>${grow}${btn('Paperclip','Reply with an attachment','attach')}<button class="secondary" data-act="suggest" aria-label="Draft reply" title="Draft a reply with local Ollama">${icon('Sparkles','accent')}<span>Draft reply</span></button>`}</div></div>`
  main.querySelector('[data-act=prev]').disabled=idx<=0
  main.querySelector('[data-act=next]').disabled=idx>=visible.length-1
@@ -756,12 +756,23 @@ async function outbox(){
  if(origin!==shade.firstElementChild)return
  settingsPage('Outbox & delivery history',`<p class="tip">Last submission per draft. Failed submissions stay in Drafts. Folio never resends automatically. SMTP acceptance does not guarantee delivery.</p>${rows.map(r=>`<div class="section">${esc(r.status)} · ${esc(new Date(r.stamp*1000).toLocaleString())}</div><b>${esc(r.title||'(No subject)')}</b><p class="meta">${esc(box(r.acct)?.address||'')} · ${esc(r.note)}</p>${r.draftId?button('View draft','open:'+r.draftId):''}`).join('')||'<p>No submissions yet.</p>'}<hr>${button('Refresh','outbox')}`)
 }
-async function backups(manual=false){
+async function backups(manual=false,plan=null){
  const origin=shade.firstElementChild
  if(manual&&$('#backupNow'))$('#backupNow').disabled=true
- const b=await api('backups',{manual})
+ const b=await api('backups',{manual,...plan})
  if(origin!==shade.firstElementChild)return
- settingsPage('Local backups',`<p class="tip">Full profile · two daily copies retained. Manual copies stay until you remove them. Backups contain private mail and account data. See README for recovery.</p><p style="overflow-wrap:anywhere">${esc(b.directory)}</p>${b.error?'<p class="error">'+esc(b.error)+'</p>':''}${b.copies.map(c=>'<p>'+esc(c.name)+' · '+bytes(c.size)+'</p>').join('')||'<p>No backups yet.</p>'}<div class="flex">${b.busy?'Backup in progress…':'<button id="backupNow" class="primary" data-act="backupNow">Back up now</button>'}${button('Refresh','backups')}</div>`)
+ const old=b.previous
+ settingsPage('Local backups',`<p class="tip">Folio backs up once a day while it is running: settings, drafts, imported mail, labels and follow-ups. After a restore, synced mail downloads again from your server. Copies you make yourself stay until you delete them. Backups contain private data, so avoid shared and cloud folders. See README.txt to restore one.</p>
+ ${textField('Backup folder','backupFolder',b.folder,b.default)}
+ <p class="tip">Use another drive to protect against a disk failure. In File Explorer, hold Shift, right-click the folder, choose Copy as path and paste it here. Leave blank for the default folder.</p>
+ <label><span>Daily copies</span><select id="backupKeep">${[1,2,7].map(n=>`<option value="${n}" ${n===b.keep?'selected':''}>Keep ${n===1?'the latest':'the latest '+n}</option>`).join('')}</select></label>
+ <p class="tip">Extra daily copies are deleted after the next daily backup.</p>
+ ${checkField('Include all synced mail and attachments','backupFull',b.full)}
+ <p class="tip">Each copy is then as large as your whole mailbox. It also holds mail that was deleted from the server after the copy was made.</p>
+ <div class="flex"><button class="secondary" data-act="backupSave">Save</button></div><hr>
+ ${b.error?'<p class="error">'+esc(b.error)+'</p>':''}<p class="ell" title="${esc(b.directory)}">${esc(b.directory)}</p>${b.copies.map(c=>'<p>'+esc(c.name)+' · '+bytes(c.size)+'</p>').join('')||'<p>No backups here yet.</p>'}
+ ${old?'<p class="tip" id="oldBackups">'+old.count+' earlier '+(old.count===1?'copy':'copies')+' ('+bytes(old.size)+') stayed in '+esc(old.directory)+'. You can delete them once a new backup exists.</p>':''}
+ <div class="flex">${b.busy?'Backup in progress…':'<button id="backupNow" class="primary" data-act="backupNow">Back up now</button>'}${button('Refresh','backups')}</div>`)
 }
 function settings(){
  const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}" aria-pressed="${preferences[key]===v}">${v}</button>`).join('')
@@ -769,7 +780,7 @@ function settings(){
  <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
  <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.18.3 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.18.5 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -2151,6 +2162,7 @@ async function storeDraft(kind){
   if(kind==='send'){
    if(!$('#to').value.trim()||!box(+$('#from').value).smtp)throw Error('Choose an SMTP account and recipient.')
    if(!d.files.length&&mentionsFile()&&!await ask('This email mentions an attachment, but no file is attached. Send it anyway?','Send anyway')){markDirty();return}
+   if($('#body').textContent?.includes('[?]')&&ownText().includes('[?]')&&!await ask('This email still has a [?] to fill in. Send it anyway?','Send anyway')){markDirty();return}
    $('.modal').inert=true
    $('#saved').textContent='Sending…'
   }
@@ -2225,7 +2237,8 @@ async function smartSearch({expand=false,refresh=false}={}){
  s.busy=expand?'Expanding the search with '+options.model+'…':'Searching…';s.error='';s.top=newest()
  if(!refresh)render()
  try{
-  const data=await api('askSearch',{question:s.question,account:s.account,expand})
+  const data=await api('askSearch',{question:s.question,account:s.account,expand,near:!expand,translate:!expand&&!refresh&&!!askModel()})
+  if(!data.hits.length&&data.near?.length){data.hits=data.near.slice(0,10);data.meaning=true;data.filters=[...data.filters,'Closest in meaning']}
   if(data.hits.some(m=>!byID(m.id)))await reload()
   if(s!==smartState)return
   const first=!s.data
@@ -2248,7 +2261,7 @@ async function smartSum(){
  if(s.busy||!rows.length)return
  s.busy='Summarising with '+options.model+'…';s.error='';render()
  try{
-  s.answer=await api('askSummary',{account:s.account,question:s.question,ids:rows.map(m=>m.id),excerpts:rows.map(m=>m.excerpt),related:Object.fromEntries(rows.map(m=>[m.id,m.related||[]]))})
+  s.answer=await api('askSummary',{account:s.account,question:s.question,ids:rows.map(m=>m.id),excerpts:rows.map(m=>m.excerpt),related:Object.fromEntries(rows.map(m=>[m.id,m.related||[]])),near:!!s.data.meaning})
   s.sources=rows.map(m=>m.id)
  }catch(e){s.error=e.message}
  finally{s.busy=''}
@@ -2295,6 +2308,11 @@ function contactResults(s,target){
  ${s.offset?btn('ChevronLeft','Previous eight','askPrev'):''}${s.offset+8<list.length?btn('ChevronRight','Next eight','askNext'):''}</div>
  ${batch.map(m=>`<button class="askHit" data-act="askOpen:${m.id}"><span class="flex"><b class="ell">${m.people.filter(p=>!s.person||p.address===s.person).map(p=>esc(p.role+' · '+p.address)).join(' · ')}</b>${grow}<time>${askDate(m)}</time></span><strong>${esc(m.title)}</strong><span>${m.headerOnly?'Header only':esc(m.excerpt)}</span><small>${esc(accounts[m.acct])} · From ${esc(m.name)}</small></button>`).join('')}`
 }
+function nearNote(d){
+ if(d.near_error)return 'Search by meaning is not available: '+esc(d.near_error)+' Showing exact words only.'
+ if(options.meaning!==true)return 'Only emails with all your words are found. '+button('Turn on search by meaning','ai')
+ return meaningInfo.total&&meaningInfo.done<meaningInfo.total?'Search by meaning has read '+meaningInfo.done.toLocaleString()+' of '+meaningInfo.total.toLocaleString()+' emails so far, newest first.':''
+}
 function askDraw(s){
  if(s!==askState||!$('#askResults'))return
  const target=$('#askResults')
@@ -2302,15 +2320,16 @@ function askDraw(s){
  if(s.data.contact)return contactResults(s,target)
  const {scanned,partial,order,hits}=s.data
  const matches=hits.filter(m=>m.likely)
- const list=s.only?matches:hits
+ const list=askRows(s),near=s.data.near||[]
  const batch=list.slice(s.offset,s.offset+8)
  const latest=matches[0]
- const nav=`<div class="flex askBar">${order?button('Likely requests · '+matches.length,'askLikely',s.only):''}${button('All matches · '+hits.length,'askAll',!s.only)}${grow}${list.length?s.offset+1+'–'+(s.offset+batch.length)+' / '+list.length:''}${s.offset?btn('ChevronLeft','Previous eight','askPrev'):''}${s.offset+8<list.length?btn('ChevronRight','Next eight','askNext'):''}</div>`
- target.innerHTML=`<p class="tip">${scanned.toLocaleString()} messages checked${partial?' · '+partial+' header-only messages skipped':''} · Newest first${s.data.filters.map(x=>' · '+esc(x)).join('')}</p>
- ${latest?`<div class="askLead">Latest likely request · <b>${esc(latest.name)}</b> · ${askDate(latest)}</div>`:order?'<p class="tip">No clear order request identified. Check the broader matches.</p>':''}
+ const nav=`<div class="flex askBar">${near.length?button('Best matches','askNear',s.near):''}${order?button('Likely requests · '+matches.length,'askLikely',s.only):''}${button((near.length?'All words · ':'All matches · ')+hits.length,'askAll',!s.only&&!s.near)}${grow}${list.length?s.offset+1+'–'+(s.offset+batch.length)+' / '+list.length:''}${s.offset?btn('ChevronLeft','Previous eight','askPrev'):''}${s.offset+8<list.length?btn('ChevronRight','Next eight','askNext'):''}</div>`
+ target.innerHTML=`<p class="tip">${scanned.toLocaleString()} messages checked${partial?' · '+partial+' header-only messages skipped':''} · ${s.near?'Closest in meaning first. The lower ones may be unrelated':'Newest first'}${s.data.filters.map(x=>' · '+esc(x)).join('')}</p>
+ <p class="tip" id="nearNote">${nearNote(s.data)}</p>
+ ${s.near?'':latest?`<div class="askLead">Latest likely request · <b>${esc(latest.name)}</b> · ${askDate(latest)}</div>`:order?'<p class="tip">No clear order request identified. Check the broader matches.</p>':''}
  ${nav}
  <div class="askSummary">${esc(s.answer||s.error||(s.busy?'Working with '+options.model+'…':!askModel()?'Set up Settings → Local AI for Qwen summaries.':'Select a message to open it.'))}</div>
- <div class="flex askBar">${s.answer?'<span class="meta">AI summary of this page · Check the sources</span>':''}${grow}${askModel()&&!s.busy?button('Expand search with AI','askExpand')+(batch.length?button('Summarize','askSum'):''):''}</div>
+ <div class="flex askBar">${s.answer?'<span class="meta">AI summary of this page · Check the sources</span>':''}${grow}${askModel()&&!s.busy?(s.near?'':button('Expand search with AI','askExpand'))+(batch.length?button('Summarize','askSum'):''):''}</div>
  ${batch.map((m,i)=>`<button class="askHit" data-act="askOpen:${m.id}"><span class="flex"><b class="ell">[${i+1}] ${esc(m.name)} · ${esc(m.address)}</b>${grow}<time>${askDate(m)}</time></span><strong>${esc(m.title)}</strong><span>${esc(m.excerpt)}</span><small>${esc(accounts[m.acct])}${m.outgoing?' · Sent':m.likely?' · Likely request':''}</small></button>${m.related.map(byID).filter(Boolean).map(r=>`<button class="askLink" data-act="askOpen:${r.id}">${icon('Reply')}<span class="ell">${esc(r.name)} · ${esc(r.title)}</span><time>${askDate(r)}</time></button>`).join('')}`).join('')||'<p class="tip">No matches. Try a product, supplier or shorter question.</p>'}`
 }
 async function askRun(expand){
@@ -2319,24 +2338,36 @@ async function askRun(expand){
  if(!question)return
  const s=askState={question,account:acct,offset:0,busy:true,found:askState?.found}
  askDraw(s)
+ if(options.meaning===true)refreshMeaning().catch(()=>{})
  try{
-  s.data=await api('askSearch',{question,account:acct,expand})
-  s.found=new Set(s.data.hits.map(m=>m.id))
-  s.only=s.data.requests
-  if(s.only)s.found=new Set(s.data.hits.filter(m=>m.likely).map(m=>m.id))
+  s.data=await api('askSearch',{question,account:acct,expand,near:!expand})
+  // A question about order requests has its own list. Everything else starts with the best match.
+  s.only=s.data.requests&&(!s.data.near?.length||s.data.hits.some(m=>m.likely))
+  s.near=!s.only&&!!s.data.near?.length
+  s.found=new Set(askRows(s).map(m=>m.id))
   s.busy=false
   if(s!==askState||!$('#askResults'))return
   askDraw(s)
-  if(!s.data.contact&&askModel()&&s.data.hits.length)await askSum()
+  // Show the first matches at once. Then add those for the translated question and answer.
+  if(s.near&&askModel()){
+   s.busy=true;askDraw(s)
+   const data=await api('askSearch',{question,account:acct,near:true,translate:true})
+   s.busy=false
+   if(s!==askState||!$('#askResults'))return
+   if(data.near.length&&s.near&&!s.offset){s.data=data;s.found=new Set(askRows(s).map(m=>m.id))}
+   askDraw(s)
+  }
+  if(!s.data.contact&&askModel()&&askRows(s).length)await askSum()
  }catch(e){s.error=e.message;s.busy=false;askDraw(s)}
 }
+const askRows=s=>s.near?s.data.near:s.data.hits.filter(m=>(!s.only||m.likely)&&(!s.person||m.people.some(p=>p.address===s.person)))
 async function askSum(){
  const s=askState
- const rows=s.data.hits.filter(m=>!s.only||m.likely).slice(s.offset,s.offset+8)
+ const rows=askRows(s).slice(s.offset,s.offset+8)
  if(!rows.length||s.busy)return
  s.busy=true;s.answer='';s.error='';askDraw(s)
  try{
-  s.answer=await api('askSummary',{account:s.account,question:s.question,ids:rows.map(m=>m.id),excerpts:rows.map(m=>m.excerpt),related:Object.fromEntries(rows.map(m=>[m.id,m.related]))})
+  s.answer=await api('askSummary',{account:s.account,question:s.question,ids:rows.map(m=>m.id),excerpts:rows.map(m=>m.excerpt),related:Object.fromEntries(rows.map(m=>[m.id,m.related])),near:!!s.near})
  }catch(e){s.error=e.message}
  finally{s.busy=false;askDraw(s)}
 }
@@ -2344,8 +2375,8 @@ function askPage(k){
  const old=askState
  const s=askState={...old,busy:false,error:'',answer:'',offset:0}
  if(k==='askNext'||k==='askPrev')s.offset=old.offset+(k==='askNext'?8:-8)
- else s.only=k==='askLikely'
- s.found=new Set(s.data.hits.filter(m=>(!s.only||m.likely)&&(!s.person||m.people.some(p=>p.address===s.person))).map(m=>m.id))
+ else{s.only=k==='askLikely';s.near=k==='askNear'}
+ s.found=new Set(askRows(s).map(m=>m.id))
  askDraw(s)
  if(!s.data.contact&&askModel())askSum()
 }
@@ -2357,23 +2388,105 @@ async function askOpen(id){
 
 
 function aiSettings(){
- settingsPage('Local AI',`<p class="tip">Use a downloaded Ollama model to review follow-ups in either list. Suggestions require your approval. Optional. Leave the model empty to keep AI off. Folio uses Ollama on demand. Eco frees memory after each response and can slow the next request. Ask mail uses your question and up to eight matches and excerpts of linked replies per summary. Other AI buttons use the selected thread or draft. Attachments are excluded. Choose a locally hosted model.</p>${textField('Model','model',options.model||'','e.g. qwen3.5:9b')}<label>Memory use<select id="aiMemory"><option value="short">Standard · release after 30 seconds</option><option value="eco" ${options.aiMemory==='eco'?'selected':''}>Eco · release immediately</option><option value="warm" ${options.aiMemory==='warm'?'selected':''}>Keep ready for 5 minutes</option></select></label>${checkField('Check new mail in the background and suggest follow-ups','autoReview',options.autoReview===true)}<p class="tip">Folio checks Inbox and Sent mail from the last seven days, one message at a time, while it is open or in the tray. Newsletters are skipped. This uses your computer’s processor or graphics card. Suggestions wait for your approval.</p><div class="flex formend">${grow}${button('Turn off','aioff')}${button('Save','aimodel',true)}</div>`)
+ settingsPage('Local AI',`<p class="tip">Use a downloaded Ollama model to review follow-ups in either list. Suggestions require your approval. Optional. Leave the model empty to keep AI off. Folio uses Ollama on demand. Eco frees memory after each response and can slow the next request. Ask mail sends your question, up to eight matches and excerpts of linked replies per answer. Summaries and reply drafts use the open conversation, and Polish uses your draft. Attachments are excluded. Choose a locally hosted model.</p>${textField('Model','model',options.model||'','e.g. qwen3.5:9b')}<label>Memory use<select id="aiMemory"><option value="short">Standard · release after 30 seconds</option><option value="eco" ${options.aiMemory==='eco'?'selected':''}>Eco · release immediately</option><option value="warm" ${options.aiMemory==='warm'?'selected':''}>Keep ready for 5 minutes</option></select></label>${checkField('Check new mail in the background and suggest follow-ups','autoReview',options.autoReview===true)}<p class="tip">Folio checks Inbox and Sent mail from the last seven days, one message at a time, while it is open or in the tray. Newsletters are skipped. This uses your computer’s processor or graphics card. Suggestions wait for your approval.</p>${checkField('Search by meaning in Ask mail','meaning',options.meaning===true)}<p class="tip">Find an email when you do not remember its words or who sent it, in Italian and English. This needs a second, small Ollama model (embeddinggemma, about 620 MB). Folio then reads your downloaded mail once in the background, on this computer.</p><div class="flex"><span id="meaningState" class="meta" role="status"></span>${grow}<span id="meaningPull"></span></div><div class="flex formend">${grow}${button('Turn off','aioff')}${button('Save','aimodel',true)}</div>`)
+ refreshMeaning().catch(failure)
 }
+let meaningInfo={state:'off',done:0,total:0,pull:{}}
+async function refreshMeaning(data={}){
+ meaningInfo=await api('meaning',data)
+ const out=$('#meaningState'),{state,done,total,error,pull,enabled}=meaningInfo
+ if(!out)return
+ out.textContent=pull.running?'Downloading the search model · '+pull.percent+'%':pull.error||(!enabled?(pull.percent===100?'The search model is ready.':''):state==='error'?error:done<total?(state==='waiting'?'Paused · ':'Reading your mail · ')+done.toLocaleString()+' of '+total.toLocaleString():total?'Ready · '+total.toLocaleString()+' emails':'Starting…')
+ $('#meaningPull').innerHTML=pull.running||enabled&&state!=='error'?'':button('Download search model','meaningPull')
+ clearTimeout(meaningTimer)
+ meaningTimer=setTimeout(()=>{if($('#meaningState'))refreshMeaning().catch(()=>{})},2000)
+}
+let meaningTimer
 async function assistantTask(k,m,el){
  if(k==='summary'&&brief){brief=false;reader();return}
  if(!options.model){if(activeDraft)throw Error('Choose an Ollama model in Settings → Local AI first.');aiSettings();return}
- const draft=activeDraft
- if(k!=='polish')await Promise.all([m,...m.parents.slice(-4)].map(loadBody))
- const text=k==='polish'?$('#body').innerText:[m.title,m.address,m.body,...m.parents.slice(-4).reverse().map(r=>r.body)].join('\n\n')
+ if(k==='suggest'){replyDialog(m);return}
  el.disabled=true;el.classList.add('spin')
  try{
-  const answer=await api('ollama',{task:k,text,model:options.model})
-  if(k==='polish'){
-   if(draft===activeDraft&&$('#body').innerText===text&&await ask(answer+'\n\nReplace draft with this plain-text revision?','Replace')){$('#body').innerText=answer;markDirty()}
-  }else if(!shade.innerHTML&&m.id===sel){
-   if(k==='summary'){current().summary=answer;brief=true;reader()}else compose('reply',null,answer)
-  }
+  if(k==='polish'){await polish();return}
+  const {text,cut}=await api('write',{task:'summary',ids:threadIds(m)})
+  const now=current()
+  if(!shade.innerHTML&&m.id===sel&&now){now.summary=text;now.summaryCut=cut;brief=true;reader()}
  }finally{el.disabled=false;el.classList.remove('spin')}
+}
+// The open message, then earlier ones from new to old.
+const threadIds=m=>[m.id,...m.parents.slice().reverse().map(x=>x.id)]
+const replyNotes=new Map()
+function replyDialog(m){
+ modal('Draft reply with AI',`<label class="stack" for="replyNote">What do you want to say? (optional)</label>
+ <textarea id="replyNote" class="sig" maxlength="2000" placeholder="e.g. Yes, but only from Tuesday"></textarea>
+ <p class="tip">Folio writes the reply on this computer, in the language of the email. You can edit it before sending. Facts that only you know are marked [?].</p>
+ <div id="feedback"></div><div class="flex formend"><span id="replyState" class="meta" role="status"></span>${grow}${button('Write draft','replyDraft',true)}</div>`)
+ const field=$('#replyNote')
+ field.value=replyNotes.get(m.id)||''
+ field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!e.repeat)$('[data-act=replyDraft]').click()}}
+}
+async function replyDraft(el){
+ const field=$('#replyNote'),m=current()
+ if(!field||!m||el.disabled)return
+ replyNotes.set(m.id,field.value.trim())
+ el.disabled=field.disabled=true;$('#replyState').textContent='Writing… this can take a minute.'
+ try{
+  const {text,cut}=await api('write',{task:'reply',ids:threadIds(m),note:field.value.trim()})
+  const now=current()
+  if(now?.id===m.id)await loadBody(now)
+  // Closing the dialog cancels the draft.
+  if(!field.isConnected||sel!==m.id)return
+  compose('reply',null,text)
+  if(cut)toast('Long conversation. AI did not read all of it.')
+ }catch(e){if(field.isConnected)throw e}
+ finally{if(field.isConnected){el.disabled=field.disabled=false;$('#replyState').textContent=''}}
+}
+// What this person wrote in the draft: everything above the signature and the quoted mail.
+// The editor can wrap these in new paragraphs, so look at every level.
+function ownRange(){
+ const body=$('#body'),flat=n=>n.textContent.replace(/\s+/g,''),sig=document.createElement('div')
+ sig.innerHTML=signatureMarkup(box(+$('#from').value).signature||'')
+ const quote=body.querySelector('blockquote'),intro=quote?.previousElementSibling
+ const mark=$('#sigblock')||flat(sig)&&[...body.querySelectorAll('div')].find(n=>flat(n)===flat(sig))
+ const above=mark&&(!quote||mark.compareDocumentPosition(quote)&Node.DOCUMENT_POSITION_FOLLOWING)
+ const end=above?mark:intro?.nodeName==='DIV'&&/ wrote\s*$/.test(intro.textContent)?intro:quote
+ const range=document.createRange()
+ range.selectNodeContents(body)
+ if(end)range.setEndBefore(end)
+ return range
+}
+const ownText=()=>plainText([...ownRange().cloneContents().childNodes])
+function plainText(nodes){
+ let out=''
+ const line=()=>{if(out&&!out.endsWith('\n'))out+='\n'}
+ const walk=n=>{
+  if(n.nodeType===3)out+=n.nodeValue
+  else if(n.nodeName==='BR')out+='\n'
+  else{
+   const block=/^(?:DIV|P|LI|UL|OL|H\d|TABLE|TR|PRE)$/.test(n.nodeName)
+   if(block)line()
+   if(n.nodeName==='LI')out+='- '
+   n.childNodes.forEach(walk)
+   if(block)line()
+  }
+ }
+ nodes.forEach(walk)
+ return out.replace(/\u00a0/g,' ').trim()
+}
+async function polish(){
+ const draft=activeDraft,text=ownText()
+ if(!text)throw Error('Write your message first. The signature and quoted mail are not polished.')
+ const answer=(await api('write',{task:'polish',text})).text
+ const same=()=>draft===activeDraft&&ownText()===text
+ if(!same())return
+ if(answer===text){toast('Nothing to change');return}
+ if(!await ask(answer+'\n\nReplace your text? Bold and other formatting is removed. The signature and quoted mail stay.','Replace')||!same())return
+ const fresh=document.createElement('div')
+ fresh.innerHTML=esc(answer).replace(/\n/g,'<br>')+'<br>'
+ ownRange().deleteContents()
+ $('#body').prepend(...fresh.childNodes)
+ markDirty()
 }
 let calData={calendars:[],events:[]}
 const calReq=(op,args={})=>api('calendar',{year,month:month+1,op,...args})
@@ -2466,7 +2579,7 @@ function handleLive(k,v,el,m){
   break
  }
  case 'askOpen':run(askOpen(+v));break
- case 'askLikely':case 'askAll':case 'askPrev':case 'askNext':askPage(k);break
+ case 'askLikely':case 'askNear':case 'askAll':case 'askPrev':case 'askNext':askPage(k);break
  case 'askExpand':run(askRun(true));break
  case 'askSum':run(askSum());break
  case 'folders':folderDialog(+v);break
@@ -2498,6 +2611,7 @@ function handleLive(k,v,el,m){
  case 'changes':case 'cancelChange':case 'keepLocal':run(reviewChanges(v,k==='keepLocal'));break
  case 'outbox':run(outbox());break
  case 'backups':case 'backupNow':run(backups(k==='backupNow').catch(e=>{if($('#backupNow'))$('#backupNow').disabled=false;throw e}));break
+ case 'backupSave':run(backups(false,{folder:$('#backupFolder').value,keep:+$('#backupKeep').value,full:$('#backupFull').checked}));break
  case 'manage':manage();break
  case 'domino':case 'other':{
  const preset=k==='domino'
@@ -2565,8 +2679,9 @@ function handleLive(k,v,el,m){
  case 'close':if(activeDraft)run(saveDraft(k));else close();break
  case 'remove':activeDraft.files.splice(+v,1);chips();markDirty();break
  case 'ai':aiSettings();break
- case 'aioff':options.model='';persist();settings();toast('Local AI off');break
- case 'aimodel':options.aiMemory=$('#aiMemory').value;options.model=$('#model').value.trim();options.autoReview=$('#autoReview').checked;persist();settings();run(pending.then(()=>refreshAssist()));break
+ case 'meaningPull':run(refreshMeaning({pull:true}));break
+ case 'aioff':options.model='';options.meaning=false;persist();settings();toast('Local AI off');break
+ case 'aimodel':options.aiMemory=$('#aiMemory').value;options.model=$('#model').value.trim();options.autoReview=$('#autoReview').checked;options.meaning=$('#meaning').checked;persist();settings();run(pending.then(()=>Promise.all([refreshAssist(),refreshMeaning({retry:true})])));break
  case 'autoReviewOn':options.autoReview=true;persist();render();toast('AI will check new mail and suggest follow-ups');run(pending.then(()=>refreshAssist({retry:true})));break
  case 'assistRetry':assist={...assist,state:'waiting',error:''};render();run(refreshAssist({retry:true}));break
  case 'suggestions':suggestions();break
@@ -2574,6 +2689,7 @@ function handleLive(k,v,el,m){
  case 'due':if(!v)dueMenu(m,el);else if(v==='pick')dueDialog(m);else run(setTracking(m,true,v==='none'?'':v));break
  case 'dueSave':{const value=$('#dueDate').value;if(!value)toast('Choose a date.');else{close();run(setTracking(byID(+v),true,value))}break}
  case 'summary':case 'suggest':case 'polish':if(k!=='polish'&&m.partial)toast('Download this message first.');else run(assistantTask(k,m,el));break
+ case 'replyDraft':run(replyDraft(el));break
  case 'calendar':run(calendars());break
  case 'approve':case 'decline':case 'revoke':run(serverDecision(k,+v,el));break
  case 'findcal':el.disabled=true;el.textContent='Searching…';run(calReq('refresh').then(data=>{if(el.isConnected)calendars(data);if(mode===1)return loadEvents(false)}).finally(()=>el.disabled=false));break
@@ -2609,7 +2725,7 @@ async function start(){
  }
  refreshAssist().catch(()=>{})
  setInterval(()=>{if(!document.hidden)refreshAssist().catch(()=>{})},20000)
- api('backups').then(b=>{if(b.error)toast('Backup failed · see Settings → Backups')}).catch(failure)
+ api('backups').then(b=>{if(b.error)toast('Backup needs attention · see Settings → Backups')}).catch(failure)
  api('history').then(rows=>{if(rows.some(r=>r.status==='Check delivery'))toast('Review uncertain delivery in Settings → Outbox')}).catch(failure)
  setInterval(autoCalendar,300000)
  if(boxes.some(b=>b.unlocked&&b.id>1)&&!(desktopMode&&document.hidden))syncAll(0,true).catch(failure)

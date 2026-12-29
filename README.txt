@@ -1,4 +1,4 @@
-Folio 0.18.3 · Windows x64 · 29 December 2026
+Folio 0.18.5 · Windows x64 · 29 December 2026
 
 First launch
 
@@ -61,6 +61,25 @@ from https://developer.microsoft.com/microsoft-edge/webview2/ or use
 Start Folio Browser.cmd for your existing mail. Start Folio Browser Test.cmd
 opens the test profile in browser mode. Quit the active instance first.
 
+Backups
+
+Folio makes a small backup once a day while it runs and keeps the latest two.
+It holds what your mail server does not: accounts, settings, drafts, imported
+mail, labels, follow-ups and other changes made in Folio. Synced mail is left
+out because Folio can download it again. In Settings > Backups, you can
+include all synced mail, choose another folder or keep one or seven copies.
+Another drive also protects against a disk failure. If that drive is not
+connected, Folio shows a warning and tries again every hour. Each profile
+needs its own folder. Earlier copies stay where they were until you delete
+them. Backups contain private data, so avoid shared and cloud folders.
+
+To restore a backup, choose Settings > Quit Folio. Open %LOCALAPPDATA%\Folio
+and move mail.db, mail.db-wal and mail.db-shm to another folder. Copy the
+backup there and rename it mail.db. Then open Folio and sync. Your mail
+downloads again and gets its labels and follow-ups back, unless it was moved
+or deleted on the server in the meantime. Two-way sync is off after a
+restore. Check your accounts before turning it on again.
+
 Follow-ups
 
 Choose Needs attention on a received message or Track reply on a sent one.
@@ -117,6 +136,38 @@ match verifies the words only. Missing headers, partial sync and shortened
 text can affect the decision. Skip leaves the message unchanged. A due
 date appears only when its words are in the message. The model
 cannot send mail, change folders or approve its own suggestions.
+
+Search by meaning
+
+Ask mail normally finds emails that contain your words. Search by meaning
+also finds emails that say the same thing in other words or in the other
+language, such as "who told me the goods would be late?". Turn it on in
+Settings > Local AI and choose Download search model. Ollama then downloads
+embeddinggemma (about 620 MB). Folio reads your downloaded mail once in the
+background, newest first, and pauses during sync and while you use AI. You
+can search before it has finished.
+Best matches come first, and the lower ones may be unrelated. Choose All
+words for exact words only. Dates, "unread" and sender filters still apply.
+With a model for answers, Folio also searches with a translation of your
+question. AI then picks the emails that answer it from the eight best matches
+and quotes them. Folio takes the sender and date from the email itself and
+shows a quote only if it is really there. AI can still miss an email, so check
+the list too. Attachments and emails that are not fully
+downloaded are not searched. Quoted text counts only for its own email.
+The index is search.db in the Folio folder. It is not in backups. You can
+delete it while Folio is closed, and Folio builds it again.
+
+AI replies, summaries and polishing
+
+Draft reply opens a small box where you can say what the reply should tell
+the sender. Leave it empty to let the model suggest an answer. It receives
+your name and address, your instructions, up to 9,000 characters of the open
+email and excerpts of up to nine earlier messages, with sender and date.
+Attachments are listed by name only. Folio tells you when a conversation was
+too long to read in full. The result opens as a normal draft. Check it before
+sending: a model can misread an email. Facts it does not have are marked [?].
+Polish works on the text above your signature, up to 12,000 characters, and
+asks before it replaces anything.
 
 Testing and limitations
 
