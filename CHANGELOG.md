@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Choose from four text sizes in Settings: Extra small, Small, Standard and Large. The first three are
+  smaller than in 0.18.1. Large matches the old Standard. Newsletters keep their original text size.
+
 ## Folio 0.18.1 · 29 December 2026
 
 - Updated both themes with clearer unread, selection and focus states.

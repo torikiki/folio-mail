@@ -6,7 +6,7 @@
  color-scheme:dark;
  --nav:clamp(212px,15.75vw,252px);--list:clamp(340px,27.5vw,468px);
  --step:4px;--gap:8px;--pad:16px;--section:32px;--row:32px;--rowpad:11px;
- --size:13px;--body:15px;--face:32px;--header:56px;--radius:8px;
+ --size:12px;--body:13px;--face:32px;--header:56px;--radius:8px;
  --bar:#13151d;--side:#171922;--box:#1c1f29;--bg:#20232e;--pop:#2a2e3b;
  --surface:#2b3040;--over:#333849;--field:#1b1e29;
  --line:rgba(207,217,255,.105);--edge:rgba(207,217,255,.18);--input-edge:#808798;
@@ -32,7 +32,7 @@ body.light{
  --float-shadow:0 16px 48px rgba(26,35,75,.14);
 }
 body{
- --meta:max(12px,calc(var(--size) - 1px));--caption:max(11px,calc(var(--size) - 2px));
+ --meta:max(11px,calc(var(--size) - 1px));--caption:max(10px,calc(var(--size) - 2px));
  --title:calc(var(--size) + 9px);--heading:calc(var(--size) + 4px);
 }
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}
@@ -215,7 +215,7 @@ body.focus #app{grid-template-columns:1fr}body.focus :is(nav,aside,.handle){disp
 .syncFoot .dot.active{background:var(--a)}.syncFoot .dot.warn{background:#dca66e}
 #syncDetails{padding:4px 4px 8px;overflow-wrap:anywhere}
 #syncDetails .meterTrack{height:5px;margin:12px 0 16px}
-#syncDetails .syncTitle{font-size:14px;color:var(--ink);font-weight:550}
+#syncDetails .syncTitle{font-size:calc(var(--size) + 1px);color:var(--ink);font-weight:550}
 #syncDetails .syncStat{display:flex;justify-content:space-between;align-items:baseline;color:var(--muted);gap:8px;margin:8px 0}
 #syncDetails .syncStat b{font-weight:480;text-align:right;font-variant-numeric:tabular-nums}
 #syncDetails .error{margin:12px 0 0}
@@ -277,7 +277,7 @@ nav .section[data-group=sections]:hover{color:var(--ink)}
 .accountBadge{border-left:3px solid;padding:1px 5px;max-width:29%;font-size:var(--caption);font-weight:550;color:var(--text);background:var(--active);border-radius:3px;flex-shrink:0}
 .followTools{margin:4px 10px 8px;padding:10px 12px;border:0;border-radius:14px;background:var(--surface)}
 .followTools .meta{display:block;line-height:1.55;margin-top:6px}
-.followTools .secondary{padding:5px 8px;font-size:12px}
+.followTools .secondary{padding:5px 8px;font-size:var(--meta)}
 .reviewCard{margin:12px 0;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow-wrap:anywhere;line-height:1.55}
 .reviewCard blockquote{margin:10px 0;padding-left:12px;border-left:2px solid var(--a);color:var(--muted)}
 .reviewCard b{display:block;margin:6px 0}
@@ -293,11 +293,11 @@ nav .section[data-group=sections]:hover{color:var(--ink)}
 .showImages+.mailFrame{margin-top:12px}
 .sourceText{height:min(56vh,560px);margin:12px 0;padding:12px;overflow:auto;border:1px solid var(--edge);border-radius:var(--radius);white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.5 ui-monospace,Consolas,monospace;user-select:text}
 .followTools>.primary,.followTools>.secondary{margin-top:8px}
-.followTools{padding:6px 6px 6px 12px}.followTools .flex>.meta{margin:0;overflow-wrap:anywhere}.followTools .flex>.primary{padding:4px 10px;font-size:12px}
+.followTools{padding:6px 6px 6px 12px}.followTools .flex>.meta{margin:0;overflow-wrap:anywhere}.followTools .flex>.primary{padding:4px 10px;font-size:var(--meta)}
 .followTools:not(.smartTools)>:last-child:not(.flex){margin-bottom:5px}.followTools .todayEvents{margin-top:2px}.smartTools{padding:10px 12px}
 .section .moreViews{font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;gap:4px;padding:4px 4px 4px 0;margin-left:-4px;min-width:0}.section .moreViews .i{width:12px;height:12px}
 nav>.navrow:has(+.section){margin-bottom:2px}
-.tools .ic.named{width:auto;padding:0 9px;gap:6px}.named span{font-size:12px}
+.tools .ic.named{width:auto;padding:0 9px;gap:6px}.named span{font-size:var(--meta)}
 .avatar.logo{background:#fff;border-radius:7px;overflow:hidden;box-shadow:inset 0 0 0 1px #0000001f}.avatar.logo img{width:72%;height:72%;object-fit:contain}.avatar.logo.fill img{width:100%;height:100%}
 .respond{display:flex;align-items:center;gap:8px;max-width:844px;margin:auto}.respond .secondary{display:flex;gap:7px;padding:7px 12px}
 .mini .navhead{flex-direction:column;height:auto;gap:4px;padding-top:6px}.mini .navhead>button:first-child{display:flex;padding:8px;justify-content:center}.mini .navhead>button:first-child>:not(:first-child){display:none}
