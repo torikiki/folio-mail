@@ -7,12 +7,12 @@ BASE=Path(__file__).resolve().parent
 sys.path.insert(0,str(BASE.parent/'vendor'))
 sys.path.insert(0,str(BASE))
 from engine import Store,register,start_sync,fetch_body,original,draft,deliver,Problem,check,decoded,encoded,err,dumps,MIB
-from services import calendar,ollama
+from services import calendar
 from transfer import export_settings,transfer
 
 import recovery
 def dispatch(store,op,p):
-    if op in ('ollama','askSearch','askSummary','reviewFollow'):
+    if op in ('write','askSearch','askSummary','reviewFollow'):
         import assistant
         with assistant.interactive(store): return handle(store,op,p)
     return handle(store,op,p)
@@ -91,7 +91,9 @@ def handle(store,op,p):
     if op=='file':
         n,content=store.attachment(int(p['id']),int(p['index']))
         return dict(name=n,data=encoded(content))
-    if op=='ollama': return ollama(dict(p,memory=store.get('settings',{}).get('aiMemory')))
+    if op=='write':
+        import writing
+        return writing.write(store,p)
     if op=='calendar': return calendar(store,p)
     if op=='ping': return True
     raise Problem('Unknown operation.')
@@ -190,7 +192,7 @@ def run(*, test_profile=False, desktop_mode=False, tray=False):
         backup_check=time.monotonic()-3580
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         url='http://'+srv.addr+'/#'+srv.key
-        print('Folio 0.18.4  |  Local mail engine running. Keep this window open.')
+        print('Folio 0.18.5  |  Local mail engine running. Keep this window open.')
         print('Use Settings > Quit Folio when finished. Ctrl+C also stops the server.')
         try:
             if desktop_mode:

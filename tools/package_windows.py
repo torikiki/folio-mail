@@ -9,7 +9,7 @@ import urllib.request
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-NAME = "Folio-0.18.4-Windows-x64"
+NAME = "Folio-0.18.5-Windows-x64"
 URL = "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
 DIGEST = "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 FILES = (
@@ -37,7 +37,7 @@ FILES = (
     "docs/inbox.png", "app/index.html", "app/ui.js", "app/folio.py",
     "app/askmail.py", "app/engine.py", "app/fast.py", "app/mail_sync.py",
     "app/people_search.py", "app/recovery.py", "app/services.py", "app/smart.py",
-    "app/transfer.py", "app/watcher.py",
+    "app/transfer.py", "app/watcher.py", "app/writing.py",
 )
 
 

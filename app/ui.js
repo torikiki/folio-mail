@@ -645,7 +645,7 @@ function readMessage(){
  return `<article class="message"><div class="info">${avatar(p)}<div class="grow"><div class="ell"><b>${p===-1?'Me':esc(name)}</b> <span class="meta">&lt;${esc(p===-1?addresses[m.acct]:address)}&gt;</span></div><button class="small" data-act="details:${source.id}">to ${p===-1?esc(m.to||team[m.p][0]):'me'} ${icon('ChevronDown')}</button></div><time>${date}</time>${source.partial?'':btn('Code','View source','source:'+source.id)}${latest?'':btn('ChevronUp','Collapse','history:'+i)}</div>
  ${files(source)}${displayMessage(source,latest?body:source.body)}</article>`
  }
- main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}${followView()?grow+'<button class="dismissMail" data-act="dismiss" title="Dismiss from '+pretty(folder)+' (D)">'+icon("Check")+'Dismiss</button>':trackButton(m)}${dueButton(m)}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b></div>'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
+ main.innerHTML=`<div class="tools">${toolbar}</div><div class="scroll"><div class="page"><div class="line"><h1>${esc(m.title)}</h1>${mark(m.label)}${followView()?grow+'<button class="dismissMail" data-act="dismiss" title="Dismiss from '+pretty(folder)+' (D)">'+icon("Check")+'Dismiss</button>':trackButton(m)}${dueButton(m)}</div>${m.wake?'<div class="notice">Snoozed until '+m.wake+'</div>':''}${brief?'<div class="summary"><div class="flex">'+icon('Sparkles')+'<b>Local summary</b>'+(m.summaryCut?'<span class="meta">Long conversation. AI did not read all of it.</span>':'')+'</div>'+esc(m.summary||pre(m).split(/(?<=[.!?]) /).slice(0,2).join(' '))+'</div>':''}<div class="thread">${message(out?-1:m.p,m.day+' · '+m.time,m.partial?'This message is cached as a header only.':m.body)}</div></div></div>
  <div class="replybar"><div class="respond">${draft?`<button class="secondary" data-act="edit">${icon('SquarePen')}Continue draft</button>`:`<button class="secondary" data-act="reply" title="Reply (R)">${icon('Reply')}Reply</button><button class="secondary" data-act="replyall" aria-label="Reply all" title="Reply all">${icon('ReplyAll')}<span>Reply all</span></button><button class="secondary" data-act="forward" aria-label="Forward" title="Forward (F)">${icon('Forward')}<span>Forward</span></button>${grow}${btn('Paperclip','Reply with an attachment','attach')}<button class="secondary" data-act="suggest" aria-label="Draft reply" title="Draft a reply with local Ollama">${icon('Sparkles','accent')}<span>Draft reply</span></button>`}</div></div>`
  main.querySelector('[data-act=prev]').disabled=idx<=0
  main.querySelector('[data-act=next]').disabled=idx>=visible.length-1
@@ -780,7 +780,7 @@ function settings(){
  <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
  <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.18.4 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.18.5 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -2162,6 +2162,7 @@ async function storeDraft(kind){
   if(kind==='send'){
    if(!$('#to').value.trim()||!box(+$('#from').value).smtp)throw Error('Choose an SMTP account and recipient.')
    if(!d.files.length&&mentionsFile()&&!await ask('This email mentions an attachment, but no file is attached. Send it anyway?','Send anyway')){markDirty();return}
+   if($('#body').textContent?.includes('[?]')&&ownText().includes('[?]')&&!await ask('This email still has a [?] to fill in. Send it anyway?','Send anyway')){markDirty();return}
    $('.modal').inert=true
    $('#saved').textContent='Sending…'
   }
@@ -2368,23 +2369,93 @@ async function askOpen(id){
 
 
 function aiSettings(){
- settingsPage('Local AI',`<p class="tip">Use a downloaded Ollama model to review follow-ups in either list. Suggestions require your approval. Optional. Leave the model empty to keep AI off. Folio uses Ollama on demand. Eco frees memory after each response and can slow the next request. Ask mail uses your question and up to eight matches and excerpts of linked replies per summary. Other AI buttons use the selected thread or draft. Attachments are excluded. Choose a locally hosted model.</p>${textField('Model','model',options.model||'','e.g. qwen3.5:9b')}<label>Memory use<select id="aiMemory"><option value="short">Standard · release after 30 seconds</option><option value="eco" ${options.aiMemory==='eco'?'selected':''}>Eco · release immediately</option><option value="warm" ${options.aiMemory==='warm'?'selected':''}>Keep ready for 5 minutes</option></select></label>${checkField('Check new mail in the background and suggest follow-ups','autoReview',options.autoReview===true)}<p class="tip">Folio checks Inbox and Sent mail from the last seven days, one message at a time, while it is open or in the tray. Newsletters are skipped. This uses your computer’s processor or graphics card. Suggestions wait for your approval.</p><div class="flex formend">${grow}${button('Turn off','aioff')}${button('Save','aimodel',true)}</div>`)
+ settingsPage('Local AI',`<p class="tip">Use a downloaded Ollama model to review follow-ups in either list. Suggestions require your approval. Optional. Leave the model empty to keep AI off. Folio uses Ollama on demand. Eco frees memory after each response and can slow the next request. Ask mail uses your question and up to eight matches and excerpts of linked replies per summary. Summaries and reply drafts use the open conversation, and Polish uses your draft. Attachments are excluded. Choose a locally hosted model.</p>${textField('Model','model',options.model||'','e.g. qwen3.5:9b')}<label>Memory use<select id="aiMemory"><option value="short">Standard · release after 30 seconds</option><option value="eco" ${options.aiMemory==='eco'?'selected':''}>Eco · release immediately</option><option value="warm" ${options.aiMemory==='warm'?'selected':''}>Keep ready for 5 minutes</option></select></label>${checkField('Check new mail in the background and suggest follow-ups','autoReview',options.autoReview===true)}<p class="tip">Folio checks Inbox and Sent mail from the last seven days, one message at a time, while it is open or in the tray. Newsletters are skipped. This uses your computer’s processor or graphics card. Suggestions wait for your approval.</p><div class="flex formend">${grow}${button('Turn off','aioff')}${button('Save','aimodel',true)}</div>`)
 }
 async function assistantTask(k,m,el){
  if(k==='summary'&&brief){brief=false;reader();return}
  if(!options.model){if(activeDraft)throw Error('Choose an Ollama model in Settings → Local AI first.');aiSettings();return}
- const draft=activeDraft
- if(k!=='polish')await Promise.all([m,...m.parents.slice(-4)].map(loadBody))
- const text=k==='polish'?$('#body').innerText:[m.title,m.address,m.body,...m.parents.slice(-4).reverse().map(r=>r.body)].join('\n\n')
+ if(k==='suggest'){replyDialog(m);return}
  el.disabled=true;el.classList.add('spin')
  try{
-  const answer=await api('ollama',{task:k,text,model:options.model})
-  if(k==='polish'){
-   if(draft===activeDraft&&$('#body').innerText===text&&await ask(answer+'\n\nReplace draft with this plain-text revision?','Replace')){$('#body').innerText=answer;markDirty()}
-  }else if(!shade.innerHTML&&m.id===sel){
-   if(k==='summary'){current().summary=answer;brief=true;reader()}else compose('reply',null,answer)
-  }
+  if(k==='polish'){await polish();return}
+  const {text,cut}=await api('write',{task:'summary',ids:threadIds(m)})
+  const now=current()
+  if(!shade.innerHTML&&m.id===sel&&now){now.summary=text;now.summaryCut=cut;brief=true;reader()}
  }finally{el.disabled=false;el.classList.remove('spin')}
+}
+// The open message, then earlier ones from new to old.
+const threadIds=m=>[m.id,...m.parents.slice().reverse().map(x=>x.id)]
+const replyNotes=new Map()
+function replyDialog(m){
+ modal('Draft reply with AI',`<label class="stack" for="replyNote">What do you want to say? (optional)</label>
+ <textarea id="replyNote" class="sig" maxlength="2000" placeholder="e.g. Yes, but only from Tuesday"></textarea>
+ <p class="tip">Folio writes the reply on this computer, in the language of the email. You can edit it before sending. Facts that only you know are marked [?].</p>
+ <div id="feedback"></div><div class="flex formend"><span id="replyState" class="meta" role="status"></span>${grow}${button('Write draft','replyDraft',true)}</div>`)
+ const field=$('#replyNote')
+ field.value=replyNotes.get(m.id)||''
+ field.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(!e.repeat)$('[data-act=replyDraft]').click()}}
+}
+async function replyDraft(el){
+ const field=$('#replyNote'),m=current()
+ if(!field||!m||el.disabled)return
+ replyNotes.set(m.id,field.value.trim())
+ el.disabled=field.disabled=true;$('#replyState').textContent='Writing… this can take a minute.'
+ try{
+  const {text,cut}=await api('write',{task:'reply',ids:threadIds(m),note:field.value.trim()})
+  const now=current()
+  if(now?.id===m.id)await loadBody(now)
+  // Closing the dialog cancels the draft.
+  if(!field.isConnected||sel!==m.id)return
+  compose('reply',null,text)
+  if(cut)toast('Long conversation. AI did not read all of it.')
+ }catch(e){if(field.isConnected)throw e}
+ finally{if(field.isConnected){el.disabled=field.disabled=false;$('#replyState').textContent=''}}
+}
+// What this person wrote in the draft: everything above the signature and the quoted mail.
+// The editor can wrap these in new paragraphs, so look at every level.
+function ownRange(){
+ const body=$('#body'),flat=n=>n.textContent.replace(/\s+/g,''),sig=document.createElement('div')
+ sig.innerHTML=signatureMarkup(box(+$('#from').value).signature||'')
+ const quote=body.querySelector('blockquote'),intro=quote?.previousElementSibling
+ const mark=$('#sigblock')||flat(sig)&&[...body.querySelectorAll('div')].find(n=>flat(n)===flat(sig))
+ const above=mark&&(!quote||mark.compareDocumentPosition(quote)&Node.DOCUMENT_POSITION_FOLLOWING)
+ const end=above?mark:intro?.nodeName==='DIV'&&/ wrote\s*$/.test(intro.textContent)?intro:quote
+ const range=document.createRange()
+ range.selectNodeContents(body)
+ if(end)range.setEndBefore(end)
+ return range
+}
+const ownText=()=>plainText([...ownRange().cloneContents().childNodes])
+function plainText(nodes){
+ let out=''
+ const line=()=>{if(out&&!out.endsWith('\n'))out+='\n'}
+ const walk=n=>{
+  if(n.nodeType===3)out+=n.nodeValue
+  else if(n.nodeName==='BR')out+='\n'
+  else{
+   const block=/^(?:DIV|P|LI|UL|OL|H\d|TABLE|TR|PRE)$/.test(n.nodeName)
+   if(block)line()
+   if(n.nodeName==='LI')out+='- '
+   n.childNodes.forEach(walk)
+   if(block)line()
+  }
+ }
+ nodes.forEach(walk)
+ return out.replace(/\u00a0/g,' ').trim()
+}
+async function polish(){
+ const draft=activeDraft,text=ownText()
+ if(!text)throw Error('Write your message first. The signature and quoted mail are not polished.')
+ const answer=(await api('write',{task:'polish',text})).text
+ const same=()=>draft===activeDraft&&ownText()===text
+ if(!same())return
+ if(answer===text){toast('Nothing to change');return}
+ if(!await ask(answer+'\n\nReplace your text? Bold and other formatting is removed. The signature and quoted mail stay.','Replace')||!same())return
+ const fresh=document.createElement('div')
+ fresh.innerHTML=esc(answer).replace(/\n/g,'<br>')+'<br>'
+ ownRange().deleteContents()
+ $('#body').prepend(...fresh.childNodes)
+ markDirty()
 }
 let calData={calendars:[],events:[]}
 const calReq=(op,args={})=>api('calendar',{year,month:month+1,op,...args})
@@ -2586,6 +2657,7 @@ function handleLive(k,v,el,m){
  case 'due':if(!v)dueMenu(m,el);else if(v==='pick')dueDialog(m);else run(setTracking(m,true,v==='none'?'':v));break
  case 'dueSave':{const value=$('#dueDate').value;if(!value)toast('Choose a date.');else{close();run(setTracking(byID(+v),true,value))}break}
  case 'summary':case 'suggest':case 'polish':if(k!=='polish'&&m.partial)toast('Download this message first.');else run(assistantTask(k,m,el));break
+ case 'replyDraft':run(replyDraft(el));break
  case 'calendar':run(calendars());break
  case 'approve':case 'decline':case 'revoke':run(serverDecision(k,+v,el));break
  case 'findcal':el.disabled=true;el.textContent='Searching…';run(calReq('refresh').then(data=>{if(el.isConnected)calendars(data);if(mode===1)return loadEvents(false)}).finally(()=>el.disabled=false));break

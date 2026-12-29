@@ -1,4 +1,4 @@
-Folio 0.18.4 · Windows x64 · 29 December 2026
+Folio 0.18.5 · Windows x64 · 29 December 2026
 
 First launch
 
@@ -136,6 +136,18 @@ match verifies the words only. Missing headers, partial sync and shortened
 text can affect the decision. Skip leaves the message unchanged. A due
 date appears only when its words are in the message. The model
 cannot send mail, change folders or approve its own suggestions.
+
+AI replies, summaries and polishing
+
+Draft reply opens a small box where you can say what the reply should tell
+the sender. Leave it empty to let the model suggest an answer. It receives
+your name and address, your instructions, up to 9,000 characters of the open
+email and excerpts of up to nine earlier messages, with sender and date.
+Attachments are listed by name only. Folio tells you when a conversation was
+too long to read in full. The result opens as a normal draft. Check it before
+sending: a model can misread an email. Facts it does not have are marked [?].
+Polish works on the text above your signature, up to 12,000 characters, and
+asks before it replaces anything.
 
 Testing and limitations
 

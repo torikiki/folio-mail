@@ -1,5 +1,14 @@
 # Changelog
 
+## Folio 0.18.5 · 29 December 2026
+
+- Draft reply asks what you want to say, for example "Yes, but only from Tuesday". It is optional. AI now also
+  knows who you are, who wrote each message and when, and answers in the language of the email.
+- AI marks facts that only you know with [?]. Folio warns you if one is still there when you send.
+- Polish changes only the text you wrote. The signature and quoted mail stay as they are.
+- Long emails are no longer cut without notice. Folio tells you when AI did not read the whole conversation,
+  and never replaces a draft with an unfinished answer.
+
 ## Folio 0.18.4 · 29 December 2026
 
 - Daily backups are much smaller. They hold what your mail server does not: settings, drafts, imported mail,
