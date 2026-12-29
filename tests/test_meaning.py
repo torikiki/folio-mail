@@ -87,12 +87,34 @@ class Meaning(unittest.TestCase):
         self.assertEqual(self.add('Bottiglie in vetro'),old);self.run_worker()
         self.assertEqual(self.search('glass')['near'][0]['id'],old)
         sick=next((x for x in self.search('sick')['near'] if x['id']==old),None);self.assertLess(sick['score'],.5)
-    def test_answer_prompt(self):
-        i=self.add('Consegna in ritardo');self.s.set('settings',dict(meaning=True,model='qwen3.5:9b'))
+    def test_other_language(self):
+        ids=[self.add(f'Voglio uno sconto {n}') for n in range(30)];glass=self.add('Glass, please');self.run_worker()
+        self.s.set('settings',dict(meaning=True,model='qwen3.5:9b'))
+        q='chi vuole sconto o altro'
+        self.assertNotIn(glass,[x['id'] for x in self.search(q)['near']])
+        with patch('services.chat',return_value=('who wants glass',False)) as m:
+            near=self.search(q,translate=True)['near'];self.assertIn(glass,[x['id'] for x in near[:2]])
+            self.assertIn(near[0]['id'],[glass,*ids])
+            self.search(q,translate=True);self.assertEqual(m.call_count,1)
+            self.search('sconto',translate=True);self.assertEqual(m.call_count,1)  # A single word stays as it is.
+        with patch('services.chat',side_effect=Problem('No model')):
+            r=self.search('chi vuole un altro sconto',translate=True);self.assertTrue(r['near']);self.assertEqual(r['near_error'],'')
+    def test_answers_name_the_real_sender(self):
+        a=self.add('Consegna in ritardo di dieci giorni. Ci scusiamo.',name='Lucia',subject='Merce');b=self.add('Tutto bene',name='Mark')
+        self.s.set('settings',dict(meaning=True,model='qwen3.5:9b'))
+        p=dict(question='who is late',ids=[b,a],excerpts=['Tutto bene','Consegna in ritardo di dieci giorni. Ci scusiamo.'],related={},near=True)
+        def ask(*matches,raw=None):
+            with patch.object(askmail,'chat',return_value=(raw or json.dumps(dict(matches=[dict(number=n,quote=q) for n,q in matches])),False)) as m:
+                r=folio.dispatch(self.s,'askSummary',p);self.sent=m.call_args.args;return r
+        r=ask((2,'consegna in  ritardo di dieci giorni'))
+        self.assertIn('[2] Lucia <lucia@example.test> · 1 Dec 2026',r);self.assertIn('“consegna in ritardo di dieci giorni”',r);self.assertNotIn('Mark',r)
+        # The model never sees or writes names, and an invented quote is not shown.
+        self.assertNotIn('lucia@',self.sent[2])
+        r=ask((2,'I will never deliver'),(2,'again'),(9,'x'));self.assertNotIn('never',r);self.assertIn('Merce',r);self.assertEqual(r.count('['),1)
+        self.assertIn('None of these',ask())
+        with self.assertRaisesRegex(Problem,'unusable'):ask(raw='sorry')
         with patch.object(askmail,'ollama',return_value='Ada [1]') as m:
-            p=dict(question='who is late',ids=[i],excerpts=['x'*700],related={},near=True)
-            self.assertEqual(folio.dispatch(self.s,'askSummary',p),'Ada [1]');self.assertEqual(m.call_args.args[0]['task'],'nearest')
-            folio.dispatch(self.s,'askSummary',dict(p,near=False));self.assertEqual(m.call_args.args[0]['task'],'evidence')
+            self.assertEqual(folio.dispatch(self.s,'askSummary',dict(p,near=False)),'Ada [1]');self.assertEqual(m.call_args.args[0]['task'],'evidence')
     def test_download(self):
         lines=[dict(status='pulling',total=600*2**20,completed=300*2**20),dict(status='success')]
         with patch.object(meaning,'HTTPConnection') as conn:

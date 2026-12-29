@@ -2237,7 +2237,7 @@ async function smartSearch({expand=false,refresh=false}={}){
  s.busy=expand?'Expanding the search with '+options.model+'…':'Searching…';s.error='';s.top=newest()
  if(!refresh)render()
  try{
-  const data=await api('askSearch',{question:s.question,account:s.account,expand,near:!expand})
+  const data=await api('askSearch',{question:s.question,account:s.account,expand,near:!expand,translate:!expand&&!refresh&&!!askModel()})
   if(!data.hits.length&&data.near?.length){data.hits=data.near.slice(0,10);data.meaning=true;data.filters=[...data.filters,'Closest in meaning']}
   if(data.hits.some(m=>!byID(m.id)))await reload()
   if(s!==smartState)return
@@ -2348,6 +2348,15 @@ async function askRun(expand){
   s.busy=false
   if(s!==askState||!$('#askResults'))return
   askDraw(s)
+  // Show the first matches at once. Then add those for the translated question and answer.
+  if(s.near&&askModel()){
+   s.busy=true;askDraw(s)
+   const data=await api('askSearch',{question,account:acct,near:true,translate:true})
+   s.busy=false
+   if(s!==askState||!$('#askResults'))return
+   if(data.near.length&&s.near&&!s.offset){s.data=data;s.found=new Set(askRows(s).map(m=>m.id))}
+   askDraw(s)
+  }
   if(!s.data.contact&&askModel()&&askRows(s).length)await askSum()
  }catch(e){s.error=e.message;s.busy=false;askDraw(s)}
 }

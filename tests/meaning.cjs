@@ -21,6 +21,7 @@ const names=()=>[...w.document.querySelectorAll('.askHit b')].map(x=>x.textConte
  await w.t.reload(true);w.t.change('Inbox')
  w.t.askDialog('who said it comes later?');await w.t.askRun(false);await wait()
  // Best matches come first and feed the answer. Exact words stay one click away.
+ assert.deepEqual(requests.filter(r=>r.opName==='askSearch').map(r=>!!r.translate),[false,true])
  assert.equal(last('askSearch').near,true);assert.deepEqual(names(),['Lucia','Mark'])
  assert.deepEqual(last('askSummary').ids,[1,2]);assert.equal(last('askSummary').near,true)
  assert.match($('.askSummary').textContent,/Lucia \[1\]/);assert.match($('#askResults').textContent,/Closest in meaning first/)

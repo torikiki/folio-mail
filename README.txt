@@ -148,8 +148,11 @@ background, newest first, and pauses during sync and while you use AI. You
 can search before it has finished.
 Best matches come first, and the lower ones may be unrelated. Choose All
 words for exact words only. Dates, "unread" and sender filters still apply.
-With a model for answers, AI reads the eight best matches and says who wrote
-what. Check the emails it cites. Attachments and emails that are not fully
+With a model for answers, Folio also searches with a translation of your
+question. AI then picks the emails that answer it from the eight best matches
+and quotes them. Folio takes the sender and date from the email itself and
+shows a quote only if it is really there. AI can still miss an email, so check
+the list too. Attachments and emails that are not fully
 downloaded are not searched. Quoted text counts only for its own email.
 The index is search.db in the Folio folder. It is not in backups. You can
 delete it while Folio is closed, and Folio builds it again.

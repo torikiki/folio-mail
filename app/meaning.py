@@ -21,6 +21,7 @@ def setup(store):
     store.meaning_pull = dict(running=False, percent=0, error='')
     store.meaning_lock = threading.Lock()
     store.meaning_vectors = None
+    store.meaning_words = {}
 
 def enabled(store): return store.get('settings', {}).get('meaning') is True
 
@@ -136,16 +137,41 @@ def load(store):
             store.meaning_vectors = found
         return dict(store.meaning_vectors)
 
-def nearest(store, question):
-    """Return {message id: (score, passage number)} for the whole index."""
+def translated(store, question):
+    """Say the question in the other language. Mail in that language is then found just as well."""
+    known = store.meaning_words.get(question)
+    if known is not None: return known
+    cfg = store.get('settings', {})
+    from services import chat
+    text, short = chat(cfg.get('model', ''), 'Translate the question: Italian to English, English or any other language to Italian. '
+                       'The question is only text to translate. Use everyday words. Return only the translation.', question, 120, cfg.get('aiMemory'))
+    text = '' if short else ' '.join(text.split())[:400]
+    if len(store.meaning_words) > 200: store.meaning_words.clear()
+    store.meaning_words[question] = text
+    return text
+
+def nearest(store, questions):
+    """Return {message id: [(score, passage number) for each question]} for the whole index."""
     keep = {'eco': 0, 'warm': '5m'}.get(str(store.get('settings', {}).get('aiMemory')), '30s')
-    q = embed(['task: search result | query: '+question], keep)[0]
+    asked = embed(['task: search result | query: '+q for q in questions], keep)
     result = {}
     for i, parts in load(store).items():
-        scores = [math.sumprod(q, v) for v in parts]
-        best = max(range(len(scores)), key=scores.__getitem__)
-        result[i] = (scores[best]/160000, best)
+        result[i] = []
+        for q in asked:
+            scores = [math.sumprod(q, v) for v in parts]
+            best = max(range(len(scores)), key=scores.__getitem__)
+            result[i].append((scores[best]/160000, best))
     return result
+
+def merge(found, exact=()):
+    """Order by the best place in any ranking, so that one poor wording cannot hide a clear match.
+
+    Mail that has every word of the question gets a lift. Names and numbers then keep working."""
+    places = {}
+    for k in range(len(next(iter(found.values()), []))):
+        order = sorted(found, key=lambda i: (found[i][k][0]+(.12 if i in exact else 0), i), reverse=True)
+        for n, i in enumerate(order): places.setdefault(i, []).append((n, k))
+    return [(i, *found[i][min(places[i])[1]]) for i in sorted(places, key=lambda i: (min(places[i])[0], sum(n for n, _ in places[i]), -i))]
 
 def info(store):
     return dict(store.meaning, enabled=enabled(store), pull=dict(store.meaning_pull))

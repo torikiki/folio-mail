@@ -39,18 +39,25 @@ class Writing(unittest.TestCase):
         self.assertEqual(mail[-1]['sender'],'Ada <ada@example.test>')
         self.assertRegex(mail[-1]['date'],r'^\w+day 20\d\d-')
         self.assertNotIn('te li mando',mail[-1]['text']);self.assertNotIn('40 jars',mail[1]['text'])
-        self.assertIn('I am Sam Verdi <me@example.test>',system)
-        self.assertIn('Write in Italian',system)
+        self.assertIn('Io sono Sam Verdi <me@example.test>',system)
+        self.assertIn('Scrivi in italiano',system)
         # Instructions are mine. They never travel with the untrusted mail.
         self.assertIn('Yes, but only from Tuesday',system);self.assertNotIn('but only from',user)
-        self.assertIn('End with my name, Sam Verdi.',system)
+        self.assertIn('Termina con il mio nome, Sam Verdi.',system)
         self.assertEqual(options['num_ctx'],8192)
+        # Names in the mail are written by others, so they stay out of the instructions too.
+        self.assertEqual([m.get('reply_to_this') for m in mail],[None,None,True]);self.assertNotIn('Ada',system)
     def test_signature_and_follow_up(self):
         with self.s.db() as c:c.execute("update account set data=json_set(data,'$.signature','Sam') where id=?",(self.acct,))
         i=self.add('Did you see my quote? Thanks',address='me@example.test',folder='Sent')
         self.write(ids=[i])
         system=self.sent()[0]
-        self.assertIn('follow-up',system);self.assertIn('adds my signature',system);self.assertNotIn('My instructions say',system)
+        self.assertIn('follow-up',system);self.assertIn('adds my signature',system);self.assertNotIn('my notes on',system)
+    def test_english_reply(self):
+        i=self.add('Hi Sam, can you send the contract to me by Friday? Thanks')
+        self.write(ids=[i],note='ok {soon}')
+        system=self.sent()[0]
+        self.assertIn('Write in English',system);self.assertIn('I am Sam Verdi',system);self.assertTrue(system.endswith('ok {soon}'))
     def test_long_conversation(self):
         ids=[self.add(f'Part {n} '+'word '*1500) for n in range(14)][::-1]
         self.assertTrue(self.write('summary',ids=ids)['cut'])
