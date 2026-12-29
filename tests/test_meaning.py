@@ -1,5 +1,6 @@
 """Search by meaning. Synthetic mail and a simulated embedding model only."""
 import json,sqlite3,sys,tempfile,time,unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'app'))
@@ -27,7 +28,8 @@ class Meaning(unittest.TestCase):
         while self.worker.step():pass
     def search(self,q,**p): return folio.dispatch(self.s,'askSearch',dict(question=q,near=True,**p))
     def index(self):
-        with sqlite3.connect(Path(self.s.path).parent/'search.db') as c:return dict(c.execute('select id,count(*) from passage group by id'))
+        # Windows cannot remove a file that is still open.
+        with closing(sqlite3.connect(Path(self.s.path).parent/'search.db')) as c:return dict(c.execute('select id,count(*) from passage group by id'))
     def test_finds_other_words(self):
         late=self.add('Il corriere arriva con dieci giorni di ritardo');self.add('Domani sono a casa, ho la febbre')
         self.add('Ordine confermato')
