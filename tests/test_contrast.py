@@ -21,6 +21,7 @@ class ThemeContrast(unittest.TestCase):
                       re.findall(r"--([a-z-]+):#([0-9a-f]{3}(?:[0-9a-f]{3})?)\b", block)}
             for surfaces, roles in (
                 ("bar side box bg pop surface over field unread", "ink text muted dim a"),
+                ("box bg over", "read"),
                 ("selection", "selected-ink selected-detail"),
                 ("action action-hover", "on-action"),
                 ("pop bg", "positive negative"),
