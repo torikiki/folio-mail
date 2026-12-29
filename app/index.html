@@ -6,7 +6,7 @@
  color-scheme:dark;
  --nav:clamp(212px,15.75vw,252px);--list:clamp(340px,27.5vw,468px);
  --step:4px;--gap:8px;--pad:16px;--section:32px;--row:32px;--rowpad:11px;
- --size:12px;--body:13px;--face:28px;--header:56px;--radius:8px;
+ --size:12px;--body:13px;--face:24px;--header:56px;--radius:8px;
  --bar:#13151d;--side:#171922;--box:#1c1f29;--bg:#20232e;--pop:#2a2e3b;
  --surface:#2b3040;--over:#333849;--field:#1b1e29;
  --line:rgba(207,217,255,.105);--edge:rgba(207,217,255,.18);--input-edge:#808798;
@@ -38,7 +38,7 @@ body{
 }
 *{box-sizing:border-box;scrollbar-width:thin;scrollbar-color:var(--scrollbar) transparent}
 body{margin:0;background:var(--bg);color:var(--text);font:var(--size)/1.45 Inter,"Segoe UI",sans-serif;font-optical-sizing:auto;letter-spacing:-.01em;overflow:hidden}
-body.tight{--row:28px;--rowpad:7px;--face:24px}body.roomy{--row:36px;--rowpad:16px;--face:32px}
+body.tight{--row:28px;--rowpad:7px;--face:22px}body.roomy{--row:36px;--rowpad:16px;--face:28px}
 button,input,textarea,select{font:inherit;color:inherit;letter-spacing:inherit;background:none;border:none;outline:none;padding:0}
 button,.flex,.brand,header,.search,#modes,#settings,.line,.avatar,.section,.label,.options,.file,.actions,.entry,.info,.byline,.days,.week,.foot,.between{display:flex;align-items:center;gap:8px}
 button{border-radius:var(--radius);cursor:pointer;justify-content:center;transition:background .12s,color .12s;white-space:nowrap;user-select:none}
@@ -65,7 +65,7 @@ kbd{font:500 var(--caption) Inter;color:var(--muted);border:1px solid var(--edge
 #modes .ic{width:32px;border-radius:7px}
 #modes .ic.on{background:var(--active);color:var(--a)}
 .divider{height:16px;width:1px;background:var(--edge);margin:0 4px;flex:none}
-.avatar{border-radius:50%;width:var(--face);height:var(--face);font-size:var(--meta);font-weight:560;letter-spacing:-.02em;justify-content:center;flex:none}
+.avatar{border-radius:50%;width:var(--face);height:var(--face);font-size:var(--caption);font-weight:560;letter-spacing:-.02em;justify-content:center;flex:none}
 nav,aside,main,#extra{min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
 nav,aside{border-right:1px solid var(--line)}nav{background:var(--side);padding:0 8px;overflow:auto}
 aside{background:var(--box)}.navhead,.panehead,.tools{min-height:52px;display:flex;align-items:center;flex:none;gap:4px}
@@ -102,7 +102,7 @@ aside{background:var(--box)}.navhead,.panehead,.tools{min-height:52px;display:fl
 .subject{margin:3px 0;line-height:1.4;color:var(--read);font-weight:400}
 .unread .subject{color:var(--ink);font-weight:620}
 .snippet{color:var(--dim);font-size:var(--meta);line-height:1.45}
-.threadnum{color:var(--ink);font-size:var(--meta);padding:0 4px;border-radius:4px;background:var(--line);line-height:17px}
+.threadnum{display:flex;align-items:center;gap:2px;flex:none;color:var(--ink);font-size:var(--meta);padding:0 3px 0 5px;border-radius:4px;background:var(--line);line-height:17px}
 .entry .byline .ic{height:16px;width:16px}
 .tools{gap:4px}.tools .divider{margin:0 8px}.tools .ic{color:var(--muted)}.tools .gold{color:var(--flag)}.tools .accent{color:var(--a)}
 main{background:var(--bg)}.page{width:100%;max-width:916px;margin:0 auto;padding:28px 36px 32px}
@@ -110,7 +110,7 @@ h1{font-size:var(--title);line-height:1.28;letter-spacing:-.032em;font-weight:64
 .line{gap:12px;flex-wrap:wrap}.label{font-size:var(--meta);color:var(--ink);padding:3px 8px;background:color-mix(in srgb,var(--color) 12%,transparent);border-radius:6px;font-weight:550;overflow-wrap:anywhere}
 .line+.thread{margin-top:24px}
 .thread{margin-top:16px}.old{width:100%;border-radius:0;text-align:left;gap:12px;border-bottom:1px solid var(--line);height:48px}
-.old .avatar{width:24px;height:24px;font-size:var(--caption)}.old .ell.grow{color:var(--dim);font-size:var(--meta)}
+.old .avatar{width:22px;height:22px}.old .ell.grow{color:var(--dim);font-size:var(--meta)}
 .old b{font-weight:520;color:var(--text)}.old:hover{background:var(--over)}
 .message{padding:0}.message+.old{border-top:1px solid var(--line);margin-top:16px}.info{gap:12px}
 .info .meta{margin-left:4px}
@@ -238,13 +238,14 @@ body.focus #app{grid-template-columns:1fr}body.focus :is(nav,aside,.handle){disp
 #body table img,#signaturePreview table img{vertical-align:middle}
 .treeLine{display:flex;align-items:center;padding-left:var(--indent);flex:none}
 .treeLine>.ic,.treeLine>.space{width:24px;flex:none}
-.treeLine>.ic .i,.entry[aria-expanded]>.i{width:12px;height:12px;color:var(--dim)}
+.treeLine>.ic .i{width:12px;height:12px;color:var(--dim)}
 .treeLine>.navrow{flex:1 1 0;padding-inline:4px 12px;gap:4px;min-width:0}
 .treeLine>.navrow>.i{width:var(--icon-small);flex:none}
 .mini .treeLine{padding:0}.mini .treeLine>.navrow{padding-inline:4px}.mini .treeLine>.space{display:none}
-.entry[aria-expanded]>.i{margin-top:3px;flex:none}
+.entry .threadnum .i:not(.avatar .i){width:11px;height:11px}
 .entry.childMail{margin-left:24px;width:calc(100% - 32px);border-left:1px solid var(--edge);padding:8px 12px 8px 16px;min-height:0}
-.entry.childMail.unread:before{left:6px;top:14px}
+.entry.childMail .avatar{width:20px;height:20px}
+.entry.childMail.unread:before{left:5px;top:14px}
 .entry.childMail time{white-space:nowrap;flex:none}
 .entry.childMail .subject{margin-top:2px;color:var(--muted)}
 
@@ -367,7 +368,7 @@ body .entry.chosen :is(.snippet,time,.threadnum){color:var(--selected-detail)}
 .mini .section:has(.moreViews){gap:0}
 .navrow .dot,.label:before{box-shadow:inset 0 0 0 1px var(--line)}
 .foot span,.old time,.info time,.files>.flex,.askPeople small,.askHit small{font-size:var(--meta)}
-.info .avatar{width:34px;height:34px;font-size:var(--size)}
+.info .avatar{width:30px;height:30px;font-size:var(--meta)}
 .info b{font-size:calc(var(--size) + 2px);font-weight:625}
 .info button.small{max-width:100%;overflow:hidden;white-space:normal;text-align:left;overflow-wrap:anywhere;justify-content:flex-start}
 .copy:not(.rich,.designed){max-width:76ch;color:var(--text);line-height:1.65}
@@ -423,8 +424,6 @@ main{container-type:inline-size}
 }
 .file:hover{background:var(--over);border-color:var(--edge)}
 .navhead .compose:focus-visible{outline-color:var(--on-action)}
-.entry[aria-expanded]>.i{width:var(--face);height:16px;margin-top:2px}
-@media(max-width:425px){.entry[aria-expanded]>.i{width:14px}}
 /* Dialogs and settings */
 .modal{border-radius:18px}
 .modal .section{margin-left:0}

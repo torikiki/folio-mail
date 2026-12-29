@@ -47,6 +47,7 @@ def handle(store,op,p):
         return watcher.pulse(store)
     if op=='history':return recovery.history(store)
     if op=='backups':
+        if 'folder' in p:recovery.configure(store,p)
         if p.get('manual'):recovery.backup(store,True)
         return recovery.info(store)
     if op=='folders':
@@ -189,7 +190,7 @@ def run(*, test_profile=False, desktop_mode=False, tray=False):
         backup_check=time.monotonic()-3580
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         url='http://'+srv.addr+'/#'+srv.key
-        print('Folio 0.18.3  |  Local mail engine running. Keep this window open.')
+        print('Folio 0.18.4  |  Local mail engine running. Keep this window open.')
         print('Use Settings > Quit Folio when finished. Ctrl+C also stops the server.')
         try:
             if desktop_mode:

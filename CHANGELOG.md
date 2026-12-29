@@ -1,5 +1,11 @@
 # Changelog
 
+## Folio 0.18.4 · 29 December 2026
+
+- Choose where backups are kept in Settings > Backups, and whether to keep the latest 1, 2 or 7 daily
+  copies. Folio warns when the chosen drive is not connected. README.txt explains how to restore a copy.
+- Sender avatars are slightly smaller. Conversations and the emails inside them now show them too.
+
 ## Folio 0.18.3 · 29 December 2026
 
 - Unread mail stands out: bold sender and subject on a tinted row. Read mail uses lighter, regular text.

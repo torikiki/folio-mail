@@ -59,6 +59,7 @@ function setup(grouped=false){
   const html=node('aside').innerHTML
   assert.equal((html.match(/aria-expanded="true"/g)||[]).length,head?1:0)
   assert.equal((html.match(/childMail/g)||[]).length,head?2:0)
+  if(head)assert.equal((html.match(/class="avatar"/g)||[]).length,(html.match(/class="entry /g)||[]).length,'conversations and their emails show avatars')
   if(head)assert(html.includes('data-act="bundle:'+head+'" aria-expanded="true"'))
   assert.equal(t.getSel(),id)
   assert.equal((html.match(/aria-pressed="true"/g)||[]).length,1)

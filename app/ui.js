@@ -600,7 +600,7 @@ function list(reset){
   const tags=canDismiss?followTags(m,today):''
   const active=(!many||!row.open)&&(picked.size?picked.has(m.id):sel===m.id)
   return `<div tabindex="0" role="button" aria-pressed="${active}" class="entry ${child?'childMail':''} ${(many?row.items.some(x=>x.unread):m.unread)?'unread':''} ${active?'chosen':''}" data-act="${many?'bundle':'read'}:${m.id}" ${many?'aria-expanded="'+row.open+'"':''}>
- ${many?icon(row.open?'ChevronDown':'ChevronRight'):preferences.faces&&!child?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${accountBadge(m)}${many?'<span class="threadnum">'+row.items.length+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}<time title="${m.day} · ${m.time}">${byDue?(m.day==='Today'?m.time:m.day):(child?m.day+' · ':'')+m.time}</time></div>
+ ${preferences.faces?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${accountBadge(m)}${many?'<span class="threadnum">'+row.items.length+icon(row.open?'ChevronDown':'ChevronRight')+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}<time title="${m.day} · ${m.time}">${byDue?(m.day==='Today'?m.time:m.day):(child?m.day+' · ':'')+m.time}</time></div>
  ${tags?'<div class="tagged"><div class="ell subject">'+esc(second)+'</div>'+tags+'</div>':'<div class="ell subject">'+esc(second)+'</div>'}${child?'':'<div class="ell snippet">'+esc(m.partial?"Header only · "+bytes(m.partial):pre(m))+'</div>'}</div>${canDismiss?btn('Check','Dismiss from '+pretty(folder)+' (D)','dismiss:'+m.id,'dismissRow'):''}</div>`
  }
  rows.slice(from,from+150).forEach(row=>{
@@ -756,12 +756,21 @@ async function outbox(){
  if(origin!==shade.firstElementChild)return
  settingsPage('Outbox & delivery history',`<p class="tip">Last submission per draft. Failed submissions stay in Drafts. Folio never resends automatically. SMTP acceptance does not guarantee delivery.</p>${rows.map(r=>`<div class="section">${esc(r.status)} · ${esc(new Date(r.stamp*1000).toLocaleString())}</div><b>${esc(r.title||'(No subject)')}</b><p class="meta">${esc(box(r.acct)?.address||'')} · ${esc(r.note)}</p>${r.draftId?button('View draft','open:'+r.draftId):''}`).join('')||'<p>No submissions yet.</p>'}<hr>${button('Refresh','outbox')}`)
 }
-async function backups(manual=false){
+async function backups(manual=false,plan=null){
  const origin=shade.firstElementChild
  if(manual&&$('#backupNow'))$('#backupNow').disabled=true
- const b=await api('backups',{manual})
+ const b=await api('backups',{manual,...plan})
  if(origin!==shade.firstElementChild)return
- settingsPage('Local backups',`<p class="tip">Full profile · two daily copies retained. Manual copies stay until you remove them. Backups contain private mail and account data. See README for recovery.</p><p style="overflow-wrap:anywhere">${esc(b.directory)}</p>${b.error?'<p class="error">'+esc(b.error)+'</p>':''}${b.copies.map(c=>'<p>'+esc(c.name)+' · '+bytes(c.size)+'</p>').join('')||'<p>No backups yet.</p>'}<div class="flex">${b.busy?'Backup in progress…':'<button id="backupNow" class="primary" data-act="backupNow">Back up now</button>'}${button('Refresh','backups')}</div>`)
+ const old=b.previous
+ settingsPage('Local backups',`<p class="tip">Folio copies your full profile once a day while it is running. Copies you make yourself stay until you delete them. Backups contain readable mail, so avoid shared and cloud folders. See README.txt to restore one.</p>
+ ${textField('Backup folder','backupFolder',b.folder,b.default)}
+ <p class="tip">Use another drive to protect against a disk failure. In File Explorer, hold Shift, right-click the folder, choose Copy as path and paste it here. Leave blank for the default folder.</p>
+ <label><span>Daily copies</span><select id="backupKeep">${[1,2,7].map(n=>`<option value="${n}" ${n===b.keep?'selected':''}>Keep ${n===1?'the latest':'the latest '+n}</option>`).join('')}</select></label>
+ <p class="tip">Extra daily copies are deleted after the next daily backup.</p>
+ <div class="flex"><button class="secondary" data-act="backupSave">Save</button></div><hr>
+ ${b.error?'<p class="error">'+esc(b.error)+'</p>':''}<p class="ell" title="${esc(b.directory)}">${esc(b.directory)}</p>${b.copies.map(c=>'<p>'+esc(c.name)+' · '+bytes(c.size)+'</p>').join('')||'<p>No backups here yet.</p>'}
+ ${old?'<p class="tip" id="oldBackups">'+old.count+' earlier '+(old.count===1?'copy':'copies')+' ('+bytes(old.size)+') stayed in '+esc(old.directory)+'. You can delete them once a new backup exists.</p>':''}
+ <div class="flex">${b.busy?'Backup in progress…':'<button id="backupNow" class="primary" data-act="backupNow">Back up now</button>'}${button('Refresh','backups')}</div>`)
 }
 function settings(){
  const choices=(key,values)=>values.map(v=>`<button class="secondary ${preferences[key]===v?'on':''}" data-act="${key}:${v}" aria-pressed="${preferences[key]===v}">${v}</button>`).join('')
@@ -769,7 +778,7 @@ function settings(){
  <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
  <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.18.3 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.18.4 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -2498,6 +2507,7 @@ function handleLive(k,v,el,m){
  case 'changes':case 'cancelChange':case 'keepLocal':run(reviewChanges(v,k==='keepLocal'));break
  case 'outbox':run(outbox());break
  case 'backups':case 'backupNow':run(backups(k==='backupNow').catch(e=>{if($('#backupNow'))$('#backupNow').disabled=false;throw e}));break
+ case 'backupSave':run(backups(false,{folder:$('#backupFolder').value,keep:+$('#backupKeep').value}));break
  case 'manage':manage();break
  case 'domino':case 'other':{
  const preset=k==='domino'
@@ -2609,7 +2619,7 @@ async function start(){
  }
  refreshAssist().catch(()=>{})
  setInterval(()=>{if(!document.hidden)refreshAssist().catch(()=>{})},20000)
- api('backups').then(b=>{if(b.error)toast('Backup failed · see Settings → Backups')}).catch(failure)
+ api('backups').then(b=>{if(b.error)toast('Backup needs attention · see Settings → Backups')}).catch(failure)
  api('history').then(rows=>{if(rows.some(r=>r.status==='Check delivery'))toast('Review uncertain delivery in Settings → Outbox')}).catch(failure)
  setInterval(autoCalendar,300000)
  if(boxes.some(b=>b.unlocked&&b.id>1)&&!(desktopMode&&document.hidden))syncAll(0,true).catch(failure)

@@ -1,4 +1,4 @@
-Folio 0.18.3 · Windows x64 · 29 December 2026
+Folio 0.18.4 · Windows x64 · 29 December 2026
 
 First launch
 
@@ -60,6 +60,20 @@ If the desktop host fails, install or repair Microsoft Edge WebView2 Runtime
 from https://developer.microsoft.com/microsoft-edge/webview2/ or use
 Start Folio Browser.cmd for your existing mail. Start Folio Browser Test.cmd
 opens the test profile in browser mode. Quit the active instance first.
+
+Backups
+
+Folio copies your profile once a day while it runs and keeps the latest two.
+In Settings > Backups, choose another folder or keep one or seven copies.
+Another drive also protects against a disk failure. If that drive is not
+connected, Folio shows a warning and tries again every hour. Each profile
+needs its own folder. Earlier copies stay where they were until you delete
+them. Backups contain readable mail, so avoid shared and cloud folders.
+
+To restore a backup, choose Settings > Quit Folio. Open %LOCALAPPDATA%\Folio
+and move mail.db, mail.db-wal and mail.db-shm to another folder. Copy the
+backup there and rename it mail.db. Two-way sync is off after a restore.
+Check your accounts before turning it on again.
 
 Follow-ups
 
