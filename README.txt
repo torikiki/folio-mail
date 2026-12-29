@@ -1,4 +1,4 @@
-Folio 0.18.6 · Windows x64 · 29 December 2026
+Folio 0.18.7 · Windows x64 · 29 December 2026
 
 First launch
 
@@ -15,13 +15,27 @@ First launch
    stay in %LOCALAPPDATA%\Folio. The test profile uses Folio-Test instead.
    The app may resume syncing unlocked accounts and pending server actions.
 
+Updating Folio
+Open Settings and choose Update. Folio asks GitHub for the latest version.
+Choose Update and restart to install it. Folio checks the download, makes a
+backup, closes, replaces its program files and opens again. The previous
+version stays in the _previous folder until the next update. If the new
+version does not open within two minutes, the previous one comes back.
+Folio contacts GitHub only when you choose Update. If Folio is in a folder
+that Windows protects, such as Program Files, move it to Documents first.
+If an update is interrupted, for example by a power cut, extract the ZIP
+from GitHub again. Your mail and settings are stored in another place.
+
 Gmail, iCloud and calendars
 In Settings > Accounts > Connect account, choose Gmail or Apple iCloud and
 follow the steps shown. Both need an app password, not your normal password.
 Outlook.com mail cannot be added, because Microsoft requires its own sign-in.
 In Settings > Calendars, add a Google or Microsoft calendar with its private
-link. Events are read-only and can appear with a delay set by the provider.
-Anyone who has the link can read the calendar. To cancel it, reset the link
+link. These are read-only and can appear with a delay set by the provider.
+iCloud calendars and those of your mail provider also accept changes. Click
+a day or New event. Folio cannot move repeating events or change events
+with guests.
+Anyone who has a private link can read that calendar. To cancel it, reset the link
 in Google Calendar or stop publishing it in Outlook.
 
 Account names and images
@@ -183,7 +197,7 @@ Testing and limitations
 Tested with synthetic mail, temporary SQLite profiles, simulated servers,
 mocked desktop callbacks and simulated AI responses on Linux. Windows
 launch, notifications, live accounts and real model accuracy still need
-testing. No installer, automatic updates or code signing in this build.
+testing. No installer or code signing in this build.
 
 Licence
 

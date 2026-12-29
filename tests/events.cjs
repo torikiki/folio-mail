@@ -1,0 +1,64 @@
+// Events and updates in the real interface with a simulated backend.
+const {JSDOM}=require('jsdom'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path')
+const app=path.resolve(__dirname,'../app'),wait=(ms=30)=>new Promise(r=>setTimeout(r,ms))
+const dom=new JSDOM(fs.readFileSync(path.join(app,'index.html'),'utf8'),{url:'http://localhost/#key',runScripts:'outside-only',pretendToBeVisual:true})
+const w=dom.window,$=q=>w.document.querySelector(q),requests=[]
+w.HTMLElement.prototype.scrollIntoView=()=>{}
+const now=new Date(),pad=n=>String(n).padStart(2,'0'),day=d=>now.getFullYear()+'-'+pad(now.getMonth()+1)+'-'+pad(d)
+const event=(n,more={})=>({date:day(n),time:'09:30',title:'Event '+n,place:'',calendar:'Work',sourceId:'c1',linked:2,href:'/w/'+n+'.ics',...more})
+const calendar={events:[event(3),event(4),event(5,{sourceId:'c2',calendar:'Google',href:undefined,linked:undefined})],servers:[],warnings:[],
+ calendars:[{id:'c1',name:'Work',linked:2,writable:true,locked:false},{id:'c2',name:'Google',link:true,writable:false,locked:false}]}
+const full={href:'/w/3.ics',mark:'"1"',title:'Event 3',place:'Room',notes:'Line <b>1</b>\nLine 2',allDay:false,start:day(3)+'T09:30',end:day(3)+'T10:00',repeats:false,guests:false}
+let read=full,failing='',latest={current:'0.0.1',version:'0.0.2',newer:true,notes:'Better <i>things</i>',size:15e6,can:true,page:'https://github.com/x'}
+w.fetch=async(_,o)=>{
+ const r=JSON.parse(o.body);requests.push(r)
+ const state={desktop:true,instance:'x',cursor:1,full:true,deleted:[],messages:[],settings:{},pending:0,accounts:[{id:1,name:'Local',address:'',kind:'local'},{id:2,name:'Sam',address:'sam@example.test',kind:'imap',selected:['INBOX'],boxes:[]}]}
+ if(failing&&(r.op?.startsWith('event')||r.install))return {ok:true,json:async()=>({error:failing})}
+ const result=r.opName==='state'?state:r.opName==='calendar'?(r.op==='eventRead'?read:calendar):r.opName==='update'?(r.result?null:r.install?{version:r.install}:latest):[]
+ return {ok:true,json:async()=>({result:JSON.parse(JSON.stringify(result))})}
+}
+const ui=fs.readFileSync(path.join(app,'ui.js'),'utf8')
+w.eval(ui.slice(0,ui.lastIndexOf('start().catch('))+'\nwindow.t={reload,change,action}})()')
+const click=async q=>{const el=typeof q==='string'?$(q):q;assert(el,'Missing '+q);el.click();await wait()}
+const sent=op=>requests.filter(r=>r.op===op),events=()=>[...w.document.querySelectorAll('.event')]
+const set=(id,v)=>{$('#'+id).value=v;$('#'+id).dispatchEvent(new w.Event('change'))}
+const sure=async yes=>{await wait();$('#sure .'+(yes?'primary':'secondary')).click();await wait()}
+;(async()=>{
+ await w.t.reload(true);w.t.action('mode:1');await wait(60)
+ assert.equal(events().length,3);assert.equal($('#newEvent').style.display,'')
+ // A day opens a new event on that day. The end follows the start.
+ await click('[data-new="12"]');assert.equal($('#evDay').value,day(12));assert.equal($('#evCal').options.length,1,'only writable calendars')
+ set('evTime','14:00');set('evUntil','15:30');set('evTime','16:15');assert.equal($('#evUntil').value,'17:45')
+ set('evTime','23:30');assert.equal($('#evLast').value,day(13));assert.equal($('#evUntil').value,'01:00')
+ await click('[data-act=saveEvent]');assert.match($('#feedback').textContent,/Enter a title/);assert.equal(sent('eventSave').length,0)
+ $('#evTitle').value='Dentist';failing='Connection timed out';await click('[data-act=saveEvent]')
+ assert.match($('#feedback').textContent,/timed out/);assert.equal($('#evTitle').value,'Dentist','a failed save keeps the form')
+ failing='';await click('[data-act=saveEvent]');const [a,b]=sent('eventSave')
+ assert.equal(a.key,b.key,'a retry is the same event');assert.match(b.key,/^[0-9a-f-]{32,36}$/)
+ assert.deepEqual([b.id,b.title,b.start,b.end,b.allDay],['c1','Dentist',day(12)+'T23:30',day(13)+'T01:00',false]);assert.equal($('.modal'),null)
+ // Open, edit as a whole day, and send the version that was read.
+ await click(events()[0]);assert.match($('#eventWhen').textContent,/09:30–10:00/);assert.equal($('.eventNotes').textContent,full.notes)
+ await click('[data-act=editEvent]');assert.equal($('#evNotes').value,full.notes);$('#evAll').click();assert($('#evTime').hidden)
+ await click('[data-act=saveEvent]');const c=sent('eventSave').at(-1)
+ assert.deepEqual([c.href,c.mark,c.start,c.end,c.allDay,c.key],['/w/3.ics','"1"',day(3),day(3),true,undefined])
+ // Deleting asks first.
+ await click(events()[0]);await click('[data-act=deleteEvent]');await sure(false);assert.equal(sent('eventDelete').length,0)
+ await click('[data-act=deleteEvent]');await sure(true);assert.deepEqual([sent('eventDelete')[0].href,sent('eventDelete')[0].mark],['/w/3.ics','"1"'])
+ // Repeating events keep their times. Events with guests and linked calendars have no buttons.
+ read={...full,repeats:true};await click(events()[0]);assert.equal($('[data-act=deleteEvent]').textContent,'Delete series')
+ await click('[data-act=editEvent]');assert.equal($('#evDay'),null);await click('[data-act=saveEvent]');assert.equal(sent('eventSave').at(-1).start,full.start)
+ read={...full,guests:true};await click(events()[0]);assert.match($('.modal').textContent,/guests/);assert.equal($('[data-act=editEvent]'),null)
+ const before=sent('eventRead').length;await click(events()[2]);assert.match($('.modal').textContent,/read-only/);assert.equal(sent('eventRead').length,before);await click('[data-act=close]')
+ // Without a writable calendar there is nothing to create.
+ calendar.calendars[0].writable=false;w.t.action('mode:1');await wait(60);assert.equal($('#newEvent').style.display,'none');assert.equal($('[data-new="12"]').dataset.act,undefined)
+ // Updates: only on request, with the notes as plain text.
+ assert(!requests.some(r=>r.opName==='update'));w.t.action('settings');await click('[data-act=update]')
+ assert.match($('.modal').textContent,/Folio 0\.0\.2 is available.*Better <i>things<\/i>/s)
+ failing='Not enough free disk space';await click('[data-act=installUpdate]');assert.match($('#feedback').textContent,/disk space/);assert(!requests.some(r=>r.opName==='quit'))
+ failing='';latest.newer=false;w.t.action('update');await wait();assert.match($('.modal').textContent,/latest version, 0\.0\.1/)
+ latest={...latest,newer:true,can:false};w.t.action('update');await wait();assert.equal($('[data-act=installUpdate]'),null);assert.equal($('.modal a').target,'_blank')
+ latest.can=true;w.t.action('update');await wait();await click('[data-act=installUpdate]');await wait(60)
+ assert.equal(requests.findLast(r=>r.install).install,'0.0.2');assert.equal(requests.at(-1).opName,'quit');assert.equal(requests.at(-1).update,true)
+ assert.match(w.document.body.textContent,/opens again in a moment/)
+ console.log('Events and updates passed');w.close()
+})().catch(e=>{console.error(e);process.exit(1)})
