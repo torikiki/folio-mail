@@ -1,5 +1,14 @@
 # Changelog
 
+## Folio 0.18.7 · 29 December 2026
+
+- Update Folio from Settings. Choose Update, and Folio downloads the new version from GitHub, checks it, makes a
+  backup and restarts. If the new version does not open, the previous one comes back.
+- Add, change and delete events in iCloud calendars and in the calendars of your mail provider. Click a day or
+  New event. Repeating events: change the text or delete the series. Events with guests stay read-only, because
+  changes would send messages to the guests.
+- If an event was changed on another device in the meantime, Folio tells you instead of overwriting it.
+
 ## Folio 0.18.6 · 29 December 2026
 
 - The inbox and folders scroll as one continuous list. There are no more pages.

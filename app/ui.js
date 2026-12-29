@@ -835,7 +835,7 @@ function settings(){
  <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
  <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.18.6 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><div class="flex"><strong>Folio 0.18.7</strong>${grow}${button('Update','update')}</div><p class="meta">Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -850,7 +850,7 @@ function extra(){
  }
  const start=(new Date(year,month,1).getDay()+6)%7,days=new Date(year,month+1,0).getDate(),weeks=Math.ceil((days+start)/7)
  const events={}
- el.innerHTML=`<div class="panehead"><h2>${new Date(year,month).toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h2>${grow}<button class="secondary" data-act="calendar" id="reviewServer" style="display:none">Review server</button><button class="secondary" data-act="today">Today</button>${btn("RefreshCw","Refresh calendars","calrefresh")}${btn("Settings","Calendars","calendar")}${btn('ChevronLeft','Previous month','month:-1')}${btn('ChevronRight','Next month','month:1')}</div><div class="calendar" style="grid-template-rows:32px repeat(${weeks},minmax(80px,1fr))">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<div class="cell meta">'+d+'</div>').join('')}${Array.from({length:7*weeks},(_,i)=>{let d=i-start+1,k=year+'-'+month+'-'+d;return '<div data-day="'+d+'" class="cell '+(k===localKey(new Date())?'today':'')+'">'+(d>=1&&d<=days?d:'')+(events[k]?'<div class="event">'+events[k]+'</div>':'')+'</div>'}).join('')}</div>`
+ el.innerHTML=`<div class="panehead"><h2>${new Date(year,month).toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h2>${grow}<button class="secondary" data-act="calendar" id="reviewServer" style="display:none">Review server</button><button class="secondary" data-act="newEvent" id="newEvent" style="display:none">${icon('Plus')}New event</button><button class="secondary" data-act="today">Today</button>${btn("RefreshCw","Refresh calendars","calrefresh")}${btn("Settings","Calendars","calendar")}${btn('ChevronLeft','Previous month','month:-1')}${btn('ChevronRight','Next month','month:1')}</div><div class="calendar" style="grid-template-rows:32px repeat(${weeks},minmax(80px,1fr))">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<div class="cell meta">'+d+'</div>').join('')}${Array.from({length:7*weeks},(_,i)=>{let d=i-start+1,k=year+'-'+month+'-'+d;return '<div data-day="'+d+'" '+(d>=1&&d<=days?'data-new="'+d+'" ':'')+'class="cell '+(k===localKey(new Date())?'today':'')+'">'+(d>=1&&d<=days?d:'')+(events[k]?'<div class="event">'+events[k]+'</div>':'')+'</div>'}).join('')}</div>`
 }
 function action(a,el){
  const [k,...rest]=a.split(':'),v=rest.join(':'),m=current(),i=visible.indexOf(m)
@@ -1452,12 +1452,41 @@ async function desktopSettings(p={}){
  <p class="meta">Notifications show a message count only. Background sync runs for unlocked accounts. Turn startup off before moving the folder.</p>
  `)
 }
-async function quitFolio(){
+async function quitFolio(update=false){
  if(activeDraft||saving){toast('Finish or close the draft before quitting.');return}
  if(syncing){toast('Wait for sync to finish before quitting.');return}
  await pending
- await api('quit')
- document.body.innerHTML='<div class="empty">Folio has stopped. You can close this window.</div>'
+ await api('quit',{update})
+ document.body.innerHTML='<div class="empty">'+(update?'Folio is updating and opens again in a moment.':'Folio has stopped. You can close this window.')+'</div>'
+}
+let newVersion=''
+async function updatePage(){
+ settingsPage('Update Folio','<p id="feedback" class="tip" role="status">Checking GitHub…</p>')
+ const page=shade.firstElementChild,u=await api('update')
+ if(page!==shade.firstElementChild)return
+ newVersion=u.version
+ settingsPage('Update Folio',u.newer?`<p><strong>Folio ${esc(u.version)} is available.</strong> You have ${esc(u.current)}.</p><p>${esc(u.notes)}</p>
+ ${u.can?`<p class="tip">Folio downloads ${bytes(u.size)} from GitHub, checks it, makes a backup and restarts. Your mail and settings stay where they are. If the new version does not open, the previous one comes back.</p>`
+  :`<p class="tip">Folio can only update itself in the Windows app. ${outLink(u.page,'Download it from GitHub')}.</p>`}
+ <div id="feedback" role="status"></div><div class="flex formend">${grow}${button('Not now','close')}${u.can?button('Update and restart','installUpdate',true):''}</div>`
+ :`<p>You have the latest version, ${esc(u.current)}.</p><div class="flex formend">${grow}${button('Done','close',true)}</div>`)
+}
+async function installUpdate(el){
+ const out=$('#feedback')
+ el.disabled=true;out.className='tip';out.textContent='Downloading and checking. This can take a minute.'
+ try{
+  await api('update',{install:newVersion})
+  out.textContent='Ready. Restarting…'
+  // The server refuses to stop during a sync, and nothing has changed yet.
+  for(let n=0;syncing&&n<240;n++)await delay(500)
+  if(!el.isConnected){toast('Update ready. Choose Update in Settings again to restart.');return}
+  await quitFolio(true)
+ }finally{el.disabled=false}
+}
+async function updateResult(){
+ const r=await api('update',{result:true})
+ if(r?.error)modal('Update not installed','<p>'+esc(r.error)+'</p><div class="flex formend">'+grow+button('Done','close',true)+'</div>')
+ else if(r?.version)toast('Folio was updated to '+r.version)
 }
 window.addEventListener?.('folioQuit',()=>quitFolio().catch(failure))
 window.addEventListener?.('folioRestore',()=>{
@@ -2589,11 +2618,89 @@ async function loadEvents(refresh){
   tag.textContent=[e.time,e.title,accounts[e.linked]||e.calendar].filter(Boolean).join(' · ')
   tag.title=tag.textContent;tag.dataset.act='event:'+i;cell.append(tag)
  })
+ const open=editable()
+ if($('#newEvent'))$('#newEvent').style.display=open.length?'':'none'
+ document.querySelectorAll('[data-new]').forEach(x=>{if(open.length){x.dataset.act='newEvent:'+x.dataset.new;x.title='New event'}else{delete x.dataset.act;x.title=''}})
  const needsReview=data.servers.some(s=>s.status==='pending')
  if($('#reviewServer'))$('#reviewServer').style.display=needsReview?'':'none'
  if(data.warnings.length)toast(data.warnings[0])
  else if(needsReview)toast('Review the calendar server to continue setup.')
  else if(refresh===true)toast('Calendar refreshed')
+}
+// Calendars that take changes: iCloud and mail providers. Private links and imported files are read-only.
+const editable=()=>calData.calendars.filter(c=>c.writable&&!c.locked&&(!acct||!c.linked||c.linked===acct))
+const showDay=d=>new Date(d+'T00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})
+let openEvent=null
+async function showEvent(i){
+ const e=calData.events[i],c=calData.calendars.find(c=>c.id===e.sourceId)
+ openEvent=null
+ const when=e.first?showDay(e.first)+' – '+showDay(e.last)+(e.time?' · starts '+e.time:''):showDay(e.date)+(e.time?' · '+e.time:'')
+ const draw=(note,buttons='')=>modal(e.title,`<p id="eventWhen">${esc(when)}</p>${e.place?'<p>'+esc(e.place)+'</p>':''}<p class="meta">${esc([accounts[e.linked],e.calendar].filter(Boolean).join(' · '))}</p>${note}<div id="feedback" role="status"></div>${buttons}`)
+ if(!e.href||!c?.writable||c.locked){draw('<p class="tip">'+(c?.locked?'Unlock the account to change this event.':'This calendar is read-only in Folio.')+'</p>');return}
+ draw('<p class="tip">Loading…</p>')
+ const page=shade.firstElementChild
+ let full
+ try{full=await calReq('eventRead',{id:c.id,href:e.href})}
+ catch(x){if(page===shade.firstElementChild)draw('<p class="error">'+esc(x.message)+'</p>');return}
+ if(page!==shade.firstElementChild)return
+ openEvent={...full,id:c.id,calendar:c.name}
+ const until=full.allDay||full.repeats||e.first||full.end===full.start?'':'–'+full.end.slice(11)
+ draw((full.notes?'<p class="eventNotes">'+esc(full.notes)+'</p>':'')+(full.guests?'<p class="tip">This event has guests. Change it in your calendar app, so that they are told.</p>':full.repeats?'<p class="tip">This event repeats. You can change its text here for all dates, or delete the whole series.</p>':''),
+  full.guests?'':`<div class="flex formend">${button(full.repeats?'Delete series':'Delete','deleteEvent')}${grow}${button('Edit','editEvent',true)}</div>`)
+ $('#eventWhen').textContent=when+until
+}
+function eventForm(day,e=null){
+ const pad=n=>String(n).padStart(2,'0'),now=new Date()
+ if(!e){
+  const same=now.getFullYear()===year&&now.getMonth()===month
+  const d=year+'-'+pad(month+1)+'-'+pad(+day||(same?now.getDate():1)),h=Math.min(22,(!day||+day===now.getDate())&&same?now.getHours()+1:9)
+  e={title:'',place:'',notes:'',allDay:false,start:d+'T'+pad(h)+':00',end:d+'T'+pad(h+1)+':00',key:crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')}
+ }
+ openEvent=e
+ const list=editable()
+ modal(e.href?'Edit event':'New event',`${textField('Title','evTitle',e.title,'','text','maxlength="300"')}
+ ${e.repeats?'<p class="tip">Changes apply to all dates of this event. Change its time in your calendar app.</p>':`${checkField('All day','evAll',e.allDay)}
+ <div class="split eventTime"><label><span>Starts</span><input id="evDay" type="date" value="${e.start.slice(0,10)}"></label><input id="evTime" type="time" aria-label="Start time" value="${e.start.slice(11)||'09:00'}"></div>
+ <div class="split eventTime"><label><span>Ends</span><input id="evLast" type="date" value="${e.end.slice(0,10)}"></label><input id="evUntil" type="time" aria-label="End time" value="${e.end.slice(11)||'10:00'}"></div>`}
+ ${textField('Place','evPlace',e.place,'','text','maxlength="300"')}
+ <label><span>Notes</span><textarea id="evNotes" rows="4">${esc(e.notes)}</textarea></label>
+ ${e.href?'<p class="meta">'+esc(e.calendar)+'</p>':`<label><span>Calendar</span><select id="evCal">${list.map(c=>`<option value="${esc(c.id)}">${esc([c.name,accounts[c.linked]].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>`}
+ <div id="feedback" role="status"></div><div class="flex formend">${grow}${button('Cancel','close')}${button('Save','saveEvent',true)}</div>`)
+ $('#evTitle').focus()
+ if(e.repeats)return
+ const times=()=>{for(const id of ['evTime','evUntil'])$('#'+id).hidden=$('#evAll').checked}
+ $('#evAll').onchange=times;times()
+ // Moving the start keeps the length.
+ let from=$('#evDay').value+'T'+$('#evTime').value
+ const stamp=v=>Date.parse(v+'Z')
+ $('#evDay').onchange=$('#evTime').onchange=()=>{
+  const to=$('#evDay').value+'T'+$('#evTime').value,end=stamp($('#evLast').value+'T'+$('#evUntil').value)+stamp(to)-stamp(from)
+  if(!Number.isFinite(end))return
+  const text=new Date(end).toISOString();$('#evLast').value=text.slice(0,10);$('#evUntil').value=text.slice(11,16);from=to
+ }
+}
+async function saveEvent(el){
+ const e=openEvent,whole=e.repeats?e.allDay:$('#evAll').checked
+ const at=(d,t)=>$('#'+d).value+(whole?'':'T'+$('#'+t).value)
+ const p={title:$('#evTitle').value,place:$('#evPlace').value,notes:$('#evNotes').value,allDay:whole,
+  start:e.repeats?e.start:at('evDay','evTime'),end:e.repeats?e.end:at('evLast','evUntil')}
+ if(!p.title.trim())throw Error('Enter a title.')
+ await changeEvent(el,'eventSave',e.href?{...p,id:e.id,href:e.href,mark:e.mark}:{...p,id:$('#evCal').value,key:e.key},'Event saved')
+}
+async function deleteEvent(el){
+ const e=openEvent
+ if(!await ask(e.repeats?'Delete all dates of “'+e.title+'” from '+e.calendar+' and your other devices?':'Delete “'+e.title+'” from '+e.calendar+' and your other devices?','Delete')||e!==openEvent)return
+ await changeEvent(el,'eventDelete',{id:e.id,href:e.href,mark:e.mark},'Event deleted')
+}
+async function changeEvent(el,op,p,done){
+ el.disabled=true;const out=$('#feedback');out.className='tip';out.textContent='Saving to the calendar…'
+ try{
+  await calReq(op,p)
+  if(el.isConnected)close()
+  toast(done)
+  if(mode===1)await loadEvents(false)
+  loadToday().catch(()=>{})
+ }finally{el.disabled=false}
 }
 let calendarServers=[]
 function serverRow(s,i){
@@ -2646,7 +2753,7 @@ async function calendars(data){
  calendarServers=data.servers
  rememberedCalendars=data.calendars
  if(origin!==shade.firstElementChild)return
- settingsPage('Calendars',`<p class="tip">Read-only · Times use this computer’s time zone. Automatic refresh every five minutes. Folio finds your calendars automatically.</p>
+ settingsPage('Calendars',`<p class="tip">Times use this computer’s time zone. Folio refreshes every five minutes and finds the calendars of your mail accounts by itself. You can add and change events in those. Calendars added with a link are read-only.</p>
  ${data.servers.map(serverRow).join('')}
  ${data.warnings.map(x=>'<p class="error">'+esc(x)+'</p>').join('')}
  ${data.calendars.map((c,i)=>`<div class="flex">${icon('CalendarDays')}${esc(c.name)}${grow}${c.linked?button(c.locked?'Unlock account':'Linked · '+accounts[c.linked],'setup:'+c.linked):(c.locked?button('Reconnect',c.link?'calendarLink:other':'prefillCal:'+i):'')+btn('Trash2','Remove from Folio','uncal:'+c.id)}</div>`).join('')}
@@ -2801,8 +2908,14 @@ function handleLive(k,v,el,m){
  case 'calrefresh':run(loadEvents(true));break
  case 'addcal':el.disabled=true;run(calReq('add',{name:$('#calName').value,url:$('#url').value,user:$('#calUser').value,password:$('#calPass').value,remember:!!$('#calRemember')?.checked}).then(()=>{close();action('mode:1')}).finally(()=>el.disabled=false));break
  case 'uncal':run(ask('Remove this calendar from Folio only?','Remove').then(async ok=>{if(!ok)return;await calReq(v==='import'?'clear':'delete',{id:v});close();action('mode:1')}));break
- case 'event':{const e=calData.events[+v];modal(e.title,'<p>'+esc(e.first?e.first+' – '+e.last+(e.time?' · starts '+e.time:''):e.date+' '+e.time)+'</p><p>'+esc(e.place)+'</p><p class="meta">'+esc([accounts[e.linked],e.calendar].filter(Boolean).join(' · '))+'</p>');break}
+ case 'event':run(showEvent(+v));break
  case 'quit':run(quitFolio());break
+ case 'update':run(updatePage());break
+ case 'installUpdate':run(installUpdate(el));break
+ case 'newEvent':eventForm(v);break
+ case 'editEvent':eventForm('',openEvent);break
+ case 'saveEvent':run(saveEvent(el));break
+ case 'deleteEvent':run(deleteEvent(el));break
  default:return false
  }
  return true
@@ -2820,6 +2933,7 @@ async function start(){
   statusText='Local';navigation()
  }
  autoCalendar()
+ if(desktopMode)updateResult().catch(()=>{})
  if(dueSummary()){
   toast('Follow-ups · '+dueSummary())
   const open=document.createElement('button')

@@ -100,6 +100,10 @@ def handle(store,op,p):
         import writing
         return writing.write(store,p)
     if op=='calendar': return calendar(store,p)
+    if op=='update':
+        import update
+        if p.get('install'): return update.prepare(store,p['install'])
+        return update.result(store) if p.get('result') is True else update.info(store)
     if op=='ping': return True
     raise Problem('Unknown operation.')
 
@@ -141,11 +145,19 @@ class Handler(BaseHTTPRequestHandler):
             if op=='quit':
                 check(not self.server.store.progress.snapshot()['running'],'Sync in progress. Wait for it to finish before quitting.')
                 check(not self.server.store.pending_config,'Wait for pending write settings before quitting.')
+                if p.get('update') is True:
+                    import update
+                    update.hand_over(self.server.store)
                 self.reply(200,b'{"result":true}')
                 self.server.stop.set()
                 return
             result=dispatch(self.server.store,op,p)
             data=dumps(dict(result=result)).encode()
+            if op=='state' and not self.server.loaded:
+                self.server.loaded=True
+                import update
+                try:update.loaded(self.server.store)
+                except OSError:pass
         except Exception as e:
             data=dumps(dict(error=err(e))).encode()
         self.server.last=time.monotonic()
@@ -155,6 +167,7 @@ def create(directory, *, test_profile=False):
     directory.mkdir(exist_ok=True,parents=True,mode=0o700)
     srv=ThreadingHTTPServer(('127.0.0.1',0),Handler)
     srv.test_profile = test_profile
+    srv.loaded = False
     srv.addr='127.0.0.1:'+str(srv.server_port)
     srv.key=secrets.token_urlsafe(32)
     srv.store=Store(directory/'mail.db')
@@ -199,7 +212,8 @@ def run(*, test_profile=False, desktop_mode=False, tray=False):
         backup_check=time.monotonic()-3580
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         url='http://'+srv.addr+'/#'+srv.key
-        print('Folio 0.18.6  |  Local mail engine running. Keep this window open.')
+        import update
+        print('Folio '+update.VERSION+'  |  Local mail engine running. Keep this window open.')
         print('Use Settings > Quit Folio when finished. Ctrl+C also stops the server.')
         try:
             if desktop_mode:

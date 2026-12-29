@@ -5,5 +5,5 @@
   "description": "Development tools for the Folio interface tests",
   "engines": { "node": ">=22" },
   "devDependencies": { "jsdom": "26.1.0" },
-  "scripts": { "test": "node tests/selection.cjs && node tests/attachments.cjs && node tests/sync_ui.cjs && node tests/followups.cjs && node tests/sending.cjs && node tests/interface.cjs && node tests/writing.cjs && node tests/meaning.cjs && node tests/scroll.cjs" }
+  "scripts": { "test": "node tests/selection.cjs && node tests/attachments.cjs && node tests/sync_ui.cjs && node tests/followups.cjs && node tests/sending.cjs && node tests/interface.cjs && node tests/writing.cjs && node tests/meaning.cjs && node tests/scroll.cjs && node tests/events.cjs" }
 }

@@ -57,9 +57,14 @@ def cal_read(url,user,pw,year,month):
         check(len(raw)<=8*MIB and b'<!DOCTYPE' not in raw.upper() and b'\0' not in raw,'Unsupported calendar response.')
         root=ElementTree.fromstring(raw)
         check(root.tag=='{DAV:}multistatus','Expected a CalDAV calendar collection.')
+        import events
+        tag='{urn:ietf:params:xml:ns:caldav}calendar-data'
+        where={d:r.findtext('{DAV:}href') for r in root.iter('{DAV:}response') for d in r.iter(tag)}
         out=[]
-        for row in root.iter('{urn:ietf:params:xml:ns:caldav}calendar-data'):
-            if row.text: out.extend(expand(row.text,start,end))
+        for row in root.iter(tag):
+            if not row.text:continue
+            href=events.place(dict(url=url),where[row]) if where.get(row) else ''
+            out.extend(dict(e,href=href) if href else e for e in expand(row.text,start,end))
         return sorted(out,key=lambda a:(a['date'],a['time']))
     finally: conn.close()
 from urllib.parse import urljoin,quote
@@ -151,7 +156,7 @@ def request_target(url):
 def propfind(host,url,user,password,depth=0,probe=False,allowed=()):
     body=b'''<D:propfind xmlns:D="DAV:" xmlns:C="urn:ietf:params:xml:ns:caldav"><D:prop>
 <D:current-user-principal/><D:displayname/><D:resourcetype/><C:calendar-home-set/>
-<C:supported-calendar-component-set/></D:prop></D:propfind>'''
+<C:supported-calendar-component-set/><D:current-user-privilege-set/></D:prop></D:propfind>'''
     auth=not probe
     for _ in range(6):
         url=trusted_url(host,'https://'+host+'/',url,allowed)
@@ -222,6 +227,9 @@ def collections(a,url,root,allowed):
         if not path:continue
         endpoint=trusted_url(host,url,path,allowed,advertised=True)
         result[endpoint]=dict(name=entry.findtext('.//{DAV:}displayname') or a['name'],url=endpoint,user=user,linked=a['id'])
+        # Shared and subscribed calendars can be read-only. Servers that do not say are tried.
+        rights={x.tag for p in entry.findall('.//{DAV:}current-user-privilege-set/{DAV:}privilege') for x in p}
+        if rights and not rights&{'{DAV:}'+x for x in ('all','write','write-content','bind')}:result[endpoint]['readonly']=True
     check(result,'No event calendars discovered. Add a collection URL manually.')
     return list(result.values())
 
@@ -275,6 +283,11 @@ def linked_calendars(store,cals,refresh,warnings,request,servers):
             k='auto'+str(a['id'])+'-'+hashlib.sha256(c['url'].encode()).hexdigest()[:20]
             cals[k]=dict(c,locked=not a['unlocked'])
 
+def cal_password(store,k,c):
+    pw=store.password(c['linked']) if c.get('linked') else store.keys.get(k) or (protect(decoded(c['secret']),True).decode() if c['secret'] else '')
+    check(pw,'Reconnect the session-only calendar.')
+    return pw
+
 def calendar(store,p):
     with cal_lock:
         return calendar_locked(store,p)
@@ -325,12 +338,20 @@ def calendar_locked(store,p):
     warnings=[]
     servers=[]
     linked_calendars(store,cals,'force' if op=='refresh' else op=='auto',warnings,p,servers)
+    if op in ('eventRead','eventSave','eventDelete'):
+        import events
+        c=cals.get(key)
+        check(c and c.get('kind')!='link','This calendar is no longer connected.')
+        pw=cal_password(store,key,c)
+        if op=='eventRead':return events.details(c,pw,p['href'])
+        (events.save if op=='eventSave' else events.remove)(c,pw,p)
+        # Other months of this calendar are read again when they are opened.
+        with store.db() as db:db.execute('delete from config where k like ?',('updated:cal:'+key+':%',))
     for k,c in cals.items():
         rec=f'cal:{k}:{y}-{m}'
-        if op=='refresh' or (op=='approve' and c.get('linked')==key) or (op=='auto' and time.time()-store.get('updated:'+rec,0)>=285):
+        if op=='refresh' or (op=='approve' and c.get('linked')==key) or (op in ('eventSave','eventDelete') and k==key) or (op=='auto' and time.time()-store.get('updated:'+rec,0)>=285):
             try:
-                pw=store.password(c['linked']) if c.get('linked') else store.keys.get(k) or (protect(decoded(c['secret']),True).decode() if c['secret'] else '')
-                check(pw,'Reconnect the session-only calendar.')
+                pw=cal_password(store,k,c)
                 store.set(rec,link_events(store,k,pw,y,m,op=='refresh')[0] if c.get('kind')=='link' else cal_read(c['url'],c['user'],pw,y,m))
                 store.set('updated:'+rec,time.time())
             except Exception as e:
@@ -341,7 +362,7 @@ def calendar_locked(store,p):
     if source:
         try: data.extend({**r,'calendar':'Imported'} for r in expand(source,*dates(y,m)))
         except Exception: warnings.append('Could not read the imported calendar.')
-    return dict(events=data,servers=servers,calendars=[dict(id=k,name=c['name'],user=c['user'],url=c['url'].split('?',1)[0] if c.get('linked') else c['url'],linked=c.get('linked'),link=c.get('kind')=='link',locked=c.get('locked',not(c.get('secret') or k in store.keys))) for k,c in cals.items()],imported=bool(source),warnings=warnings)
+    return dict(events=data,servers=servers,calendars=[dict(id=k,name=c['name'],user=c['user'],url=c['url'].split('?',1)[0] if c.get('linked') else c['url'],linked=c.get('linked'),link=c.get('kind')=='link',writable=c.get('kind')!='link' and not c.get('readonly'),locked=c.get('locked',not(c.get('secret') or k in store.keys))) for k,c in cals.items()],imported=bool(source),warnings=warnings)
 
 def chat(model,system,text,answer,memory=None,form=None):
     """Ask local Ollama once. Return the text and whether it stopped before the end."""
