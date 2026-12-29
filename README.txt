@@ -63,17 +63,22 @@ opens the test profile in browser mode. Quit the active instance first.
 
 Backups
 
-Folio copies your profile once a day while it runs and keeps the latest two.
-In Settings > Backups, choose another folder or keep one or seven copies.
+Folio makes a small backup once a day while it runs and keeps the latest two.
+It holds what your mail server does not: accounts, settings, drafts, imported
+mail, labels, follow-ups and other changes made in Folio. Synced mail is left
+out because Folio can download it again. In Settings > Backups, you can
+include all synced mail, choose another folder or keep one or seven copies.
 Another drive also protects against a disk failure. If that drive is not
 connected, Folio shows a warning and tries again every hour. Each profile
 needs its own folder. Earlier copies stay where they were until you delete
-them. Backups contain readable mail, so avoid shared and cloud folders.
+them. Backups contain private data, so avoid shared and cloud folders.
 
 To restore a backup, choose Settings > Quit Folio. Open %LOCALAPPDATA%\Folio
 and move mail.db, mail.db-wal and mail.db-shm to another folder. Copy the
-backup there and rename it mail.db. Two-way sync is off after a restore.
-Check your accounts before turning it on again.
+backup there and rename it mail.db. Then open Folio and sync. Your mail
+downloads again and gets its labels and follow-ups back, unless it was moved
+or deleted on the server in the meantime. Two-way sync is off after a
+restore. Check your accounts before turning it on again.
 
 Follow-ups
 

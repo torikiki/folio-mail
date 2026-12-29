@@ -3,6 +3,7 @@ import tempfile,unittest,sys,ssl,subprocess,shutil,threading,socketserver,shlex,
 from pathlib import Path
 from unittest.mock import patch
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'app'))
+import sqlite3,time
 import engine,folio,fast,mail_sync,recovery
 from test_engine import draftdata,msg
 
@@ -313,6 +314,80 @@ class TwoWay(unittest.TestCase):
         s=engine.Store(other)
         self.assertFalse(s.account(self.i)['twoWay'])
         self.assertEqual(mail_sync.pending_count(s),0)
+    def restore(self,full=False):
+        if full:recovery.configure(self.s,dict(folder='',keep=2,full=True))
+        recovery.backup(self.s,True)
+        path=max(recovery.location(self.s).glob('*.db'))
+        other=Path(self.s.path).parent/f'restored-{time.monotonic_ns()}.db'
+        shutil.copyfile(path,other)
+        s=engine.Store(other)
+        s.keys[self.i]='fake'
+        return path,s
+    def test_small_backup(self):
+        bulk=b'BULK'*60000
+        def mail(n):
+            return (f'From: Ada <ada@example.test>\r\nTo: me@example.test\r\nSubject: Mail {n}\r\nMessage-ID: <s{n}@example.test>\r\n'
+                    'MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\n'
+                    f'Body {n} UNIQUEBODY '+'word '*200+'\r\n--x\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=big.bin\r\n\r\n').encode()+bulk+b'\r\n--x--\r\n'
+        for n in range(20,24):self.sv.mail['INBOX'][str(n)]=(mail(n),set())
+        self.sv.seq+=1;self.sv.changed={'20','21','22','23'}
+        self.sync()
+        ids={m['title']:m['id'] for m in self.s.snapshot()['messages']}
+        self.s.update(ids['Mail 20'],dict(label='Work',needs=True,due='2027-01-15'))
+        self.s.update(ids['Mail 21'],dict(folder='Archive'))
+        local=self.s.ingest(mail(99))
+        self.s.set('settings',dict(labels={'Work':'#334455'}))
+        draft=engine.draft(self.s,dict(draftdata(self.i),revision='one',previous=''))
+        full=[(m['title'],m.get('label'),m['folder']) for m in self.s.snapshot()['messages']]
+        path,s=self.restore()
+        with sqlite3.connect(path) as c:
+            self.assertEqual({r[0] for r in c.execute('select id from part')},{local,draft},'synced attachments are left out')
+        c.close()
+        self.assertLess(path.stat().st_size,len(bulk)*2)
+        # Everything that is only on this computer is there before any sync.
+        held={m['id']:m for m in s.snapshot()['messages']}
+        self.assertEqual(set(held),{ids['Mail 20'],ids['Mail 21'],local,draft})
+        self.assertEqual((held[ids['Mail 20']]['label'],held[ids['Mail 20']]['needs'],held[ids['Mail 20']]['due']),('Work',True,'2027-01-15'))
+        self.assertTrue(held[ids['Mail 20']]['partial'])
+        self.assertEqual(s.attachment(local,0),self.s.attachment(local,0))
+        self.assertEqual(s.attachment(draft,0),self.s.attachment(draft,0))
+        self.assertEqual(s.get('settings'),self.s.get('settings'))
+        self.assertFalse(s.account(self.i)['twoWay'])
+        self.assertEqual(mail_sync.pending_count(s),0)
+        # A message can be opened on its own, and a sync brings back the rest without touching the server.
+        engine.fetch_body(s,ids['Mail 21'])
+        self.assertEqual(s.attachment(ids['Mail 21'],0),self.s.attachment(ids['Mail 21'],0))
+        self.sv.log.clear()
+        engine.sync(s,self.i)
+        self.assertFalse(any(x.startswith(('UID MOVE','UID STORE','UID COPY','APPEND','EXPUNGE')) for x in self.sv.log))
+        after=s.snapshot()['messages']
+        self.assertEqual(sorted((m['title'],m.get('label') or '',m['folder']) for m in after),sorted((t,l or '',f) for t,l,f in full))
+        item=next(m for m in after if m['title']=='Mail 20')
+        self.assertEqual((item['id'],item['label'],item['due'],item['partial']),(ids['Mail 20'],'Work','2027-01-15',0))
+        self.assertIn('UNIQUEBODY',s.detail(item['id'])['body'])
+        self.assertEqual(s.attachment(item['id'],0),self.s.attachment(item['id'],0))
+        self.assertEqual(len({m['id'] for m in after}),len(after))
+        # Search, contacts and later changes use the tables that the backup leaves out.
+        self.assertEqual(len(fast.body_search(s,['uniquebody'])['uniquebody']),5)
+        import people_search
+        with s.db() as c:people_search.refresh(c)
+        s.update(item['id'],dict(label=''))
+        self.assertTrue(any(m['id']==item['id'] for m in fast.state(s,{})['messages']))
+    def test_small_backup_at_any_sync_depth(self):
+        self.s.update(self.id,dict(label='Work'))
+        for limit in (0,25):
+            with self.subTest(limit=limit):
+                with self.s.db() as c:c.execute("update account set data=json_set(data,'$.limit',?) where id=?",(limit,self.i))
+                for f in recovery.location(self.s).glob('*.db'):f.unlink()
+                _,s=self.restore()
+                self.assertTrue(s.snapshot()['messages'][0]['partial'])
+                engine.sync(s,self.i)
+                m=s.snapshot()['messages'][0]
+                self.assertEqual((m['id'],m['label'],m['partial']),(self.id,'Work',0))
+    def test_full_backup(self):
+        path,s=self.restore(full=True)
+        self.assertEqual([m['title'] for m in s.snapshot()['messages']],[m['title'] for m in self.s.snapshot()['messages']])
+        self.assertFalse(s.snapshot()['messages'][0].get('partial'))
     def test_custom(self):
         self.sv.mail['Fornitori']={}
         engine.register(self.s,dict(self.reg,id=self.i,selected=['Fornitori']))

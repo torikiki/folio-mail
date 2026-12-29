@@ -762,11 +762,13 @@ async function backups(manual=false,plan=null){
  const b=await api('backups',{manual,...plan})
  if(origin!==shade.firstElementChild)return
  const old=b.previous
- settingsPage('Local backups',`<p class="tip">Folio copies your full profile once a day while it is running. Copies you make yourself stay until you delete them. Backups contain readable mail, so avoid shared and cloud folders. See README.txt to restore one.</p>
+ settingsPage('Local backups',`<p class="tip">Folio backs up once a day while it is running: settings, drafts, imported mail, labels and follow-ups. After a restore, synced mail downloads again from your server. Copies you make yourself stay until you delete them. Backups contain private data, so avoid shared and cloud folders. See README.txt to restore one.</p>
  ${textField('Backup folder','backupFolder',b.folder,b.default)}
  <p class="tip">Use another drive to protect against a disk failure. In File Explorer, hold Shift, right-click the folder, choose Copy as path and paste it here. Leave blank for the default folder.</p>
  <label><span>Daily copies</span><select id="backupKeep">${[1,2,7].map(n=>`<option value="${n}" ${n===b.keep?'selected':''}>Keep ${n===1?'the latest':'the latest '+n}</option>`).join('')}</select></label>
  <p class="tip">Extra daily copies are deleted after the next daily backup.</p>
+ ${checkField('Include all synced mail and attachments','backupFull',b.full)}
+ <p class="tip">Each copy is then as large as your whole mailbox. It also holds mail that was deleted from the server after the copy was made.</p>
  <div class="flex"><button class="secondary" data-act="backupSave">Save</button></div><hr>
  ${b.error?'<p class="error">'+esc(b.error)+'</p>':''}<p class="ell" title="${esc(b.directory)}">${esc(b.directory)}</p>${b.copies.map(c=>'<p>'+esc(c.name)+' · '+bytes(c.size)+'</p>').join('')||'<p>No backups here yet.</p>'}
  ${old?'<p class="tip" id="oldBackups">'+old.count+' earlier '+(old.count===1?'copy':'copies')+' ('+bytes(old.size)+') stayed in '+esc(old.directory)+'. You can delete them once a new backup exists.</p>':''}
@@ -2507,7 +2509,7 @@ function handleLive(k,v,el,m){
  case 'changes':case 'cancelChange':case 'keepLocal':run(reviewChanges(v,k==='keepLocal'));break
  case 'outbox':run(outbox());break
  case 'backups':case 'backupNow':run(backups(k==='backupNow').catch(e=>{if($('#backupNow'))$('#backupNow').disabled=false;throw e}));break
- case 'backupSave':run(backups(false,{folder:$('#backupFolder').value,keep:+$('#backupKeep').value}));break
+ case 'backupSave':run(backups(false,{folder:$('#backupFolder').value,keep:+$('#backupKeep').value,full:$('#backupFull').checked}));break
  case 'manage':manage();break
  case 'domino':case 'other':{
  const preset=k==='domino'

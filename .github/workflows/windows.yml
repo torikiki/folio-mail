@@ -75,4 +75,4 @@ jobs:
           gh release create "$RELEASE_TAG" Folio-0.18.4-Windows-x64.zip* \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Folio Mail 0.18.4 for Windows x64" \
-            --notes "Folio 0.18.4 lets you choose where backups are kept and how many, and shows sender avatars on conversations. See LICENSE for the Folio Source-Available License. Back up and quit Folio before upgrading. Extract the entire Windows ZIP and open Folio.exe. Microsoft Edge WebView2 Runtime is required. Automated tests use an isolated profile."
+            --notes "Folio 0.18.4 makes backups much smaller, lets you choose where they are kept and shows sender avatars on conversations. See LICENSE for the Folio Source-Available License. Back up and quit Folio before upgrading. Extract the entire Windows ZIP and open Folio.exe. Microsoft Edge WebView2 Runtime is required. Automated tests use an isolated profile."

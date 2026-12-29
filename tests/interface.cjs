@@ -134,9 +134,10 @@ async function test(line){
  assert.equal($('#backupKeep').value,'2')
  $('#backupFolder').value='not/a/full/path';click('backupSave');await wait(80)
  assert.equal((await post({opName:'backups'})).folder,'')
- $('#backupFolder').value=target;$('#backupKeep').value='7';click('backupSave')
+ $('#backupFolder').value=target;$('#backupKeep').value='7';$('#backupFull').checked=true;click('backupSave')
  await waitFor(()=>$('#backupFolder')?.getAttribute('value')===target)
  assert.equal($('#backupKeep').value,'7')
+ assert($('#backupFull').checked);$('#backupFull').checked=false
  $('#backupFolder').value='';click('backupSave');await waitFor(()=>$('#backupFolder')?.getAttribute('value')==='')
  for(let n=0;n<100&&(await post({opName:'backups'})).busy;n++)await wait(20)
  fs.rmSync(target,{recursive:true})

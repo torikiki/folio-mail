@@ -2,7 +2,7 @@
 from contextlib import closing
 from pathlib import Path
 import sqlite3,os,shutil,time,threading,json,uuid
-from engine import check,dumps,err,Problem
+from engine import check,dumps,err,preview_data,Problem,MAX
 
 def setup(store):
     store.edit_lock=threading.RLock()
@@ -63,6 +63,8 @@ def configure(store,p):
     folder,keep=p['folder'],p['keep']
     check(isinstance(folder,str) and len(folder)<=1000 and '\x00' not in folder,'Invalid backup folder.')
     check(type(keep) is int and keep in KEEP,'Choose how many daily copies to keep.')
+    full=p.get('full',False)
+    check(type(full) is bool,'Choose what to back up.')
     old=plan(store)
     ident=old.get('id') or uuid.uuid4().hex
     # Copy as path in File Explorer adds quotes.
@@ -81,7 +83,7 @@ def configure(store,p):
             (path/MARK).write_text(ident,encoding='ascii')
         except OSError:raise Problem('Folio cannot save files in this folder. Choose another one.')
     before=str(location(store))
-    new=dict(folder=folder,keep=keep,id=ident,previous=old.get('previous',''))
+    new=dict(folder=folder,keep=keep,full=full,id=ident,previous=old.get('previous',''))
     moved=folder!=old.get('folder','')
     if moved:new['previous']=before
     store.set('backupPlan',new)
@@ -93,10 +95,58 @@ def info(store):
     p=plan(store)
     path=location(store)
     left=copies(Path(p['previous'])) if p.get('previous') and p['previous']!=str(path) else []
-    return dict(directory=str(path),folder=p.get('folder',''),keep=p.get('keep',2),default=str(default_location(store)),
+    return dict(directory=str(path),folder=p.get('folder',''),keep=p.get('keep',2),full=p.get('full',False),default=str(default_location(store)),
                 busy=store.backup_lock.locked(),error=store.backup_status if available(store) else offline(store),
                 previous=dict(directory=p['previous'],count=len(left),size=sum(x['size'] for x in left)) if left else None,
                 copies=copies(path)[:10])
+
+# These rows are copied in part, rebuilt by Folio or must not be replayed from a backup.
+PARTIAL=('message','part','preview')
+SKIPPED=('changed','people_pending','people_ref','logo','pending','move_attempt','outgoing','mirrors')
+SYNCED="m.box like 'imap:%'"
+
+def small(out,source,folder):
+    """Copy everything except mail that the server can send again. The table list is open, so new tables are included."""
+    out.isolation_level=None
+    out.execute('attach database ? as src',(str(source),))
+    out.execute('begin')
+    size=out.execute(f'select coalesce(sum(length(p.content)),0) from src.part p join src.message m on m.id=p.id where not {SYNCED}').fetchone()[0]
+    check(shutil.disk_usage(folder).free>size+256*1024**2,'Not enough free disk space for a backup.')
+    # Store and its modules create the missing tables, indexes and triggers when the copy is opened.
+    for name,sql in out.execute("select name,sql from src.sqlite_master where type='table' and name not like 'sqlite_%'").fetchall():
+        if name in SKIPPED:continue
+        out.execute(sql)
+        if name not in PARTIAL:out.execute(f'insert into main."{name}" select * from src."{name}"')
+    # Never give the ID of an omitted message to another one.
+    out.execute('delete from sqlite_sequence')
+    out.execute("insert into sqlite_sequence select * from src.sqlite_sequence where name in ('account','message')")
+    out.execute("delete from config where k like 'modseq:%'")
+    out.execute(f'insert into message select m.* from src.message m where not {SYNCED}')
+    out.execute(f'insert into part select p.* from src.part p join src.message m on m.id=p.id where not {SYNCED}')
+    out.execute(f'insert into preview select p.* from src.preview p join src.message m on m.id=p.id where not {SYNCED}')
+    # Synced mail with labels, follow-ups or other local changes keeps its header. Sync then downloads the rest
+    # into the same row, because retry -1 marks an incomplete copy.
+    kept=out.execute(f"""select m.id,acct,box,validity,uid,data,local,stamp from src.message m
+        where {SYNCED} and (local!='{{}}' or id in (select id from src.suggestion))""")
+    for i,acct,box,validity,uid,data,local,stamp in kept:
+        m=json.loads(data)
+        partial=m.get('partial') or min(MAX,len(data)+sum(f[1] for f in m.get('files',[])))
+        m={k:v for k,v in m.items() if k not in ('rich','html','inline')}
+        m.update(body=m.get('body','')[:320],files=[],partial=partial)
+        out.execute('insert into message(id,acct,box,validity,uid,data,local,stamp) values(?,?,?,?,?,?,?,?)',(i,acct,box,validity,uid,dumps(m),local,stamp))
+        out.execute('insert into preview values(?,?,-1)',(i,preview_data(m)))
+    out.execute('delete from suggestion where id not in (select id from message)')
+    out.execute('commit')
+    out.execute('detach database src')
+
+def complete(out,store,folder):
+    with store.db() as c:
+        size=c.execute('pragma page_count').fetchone()[0]*c.execute('pragma page_size').fetchone()[0]
+        check(shutil.disk_usage(folder).free>size+256*1024**2,'Not enough free disk space for a backup.')
+        c.backup(out,pages=512,sleep=.1)
+    out.execute('pragma journal_mode=delete')
+    with out:
+        for name in ('move_attempt','pending','outgoing','mirrors'):out.execute('delete from '+name)
 
 def backup(store,manual=False):
     if not store.backup_lock.acquire(False):
@@ -114,21 +164,14 @@ def backup(store,manual=False):
         check(not dest.exists(),'A backup with this name exists. Wait a second and try again.')
         temp=path/'.incomplete'
         temp.unlink(missing_ok=True)
-        with store.db() as c:
-            size=c.execute('pragma page_count').fetchone()[0]*c.execute('pragma page_size').fetchone()[0]
-            check(shutil.disk_usage(path).free>size+256*1024**2,'Not enough free disk space for a backup.')
-            with closing(sqlite3.connect(temp)) as out:
-                c.backup(out,pages=512,sleep=.1)
-                out.execute('pragma journal_mode=delete')
-                # Restored snapshots must never replay historical IMAP operations.
-                with out:
-                    out.execute("update account set data=json_set(data,'$.twoWay',json('false'),'$.syncDrafts',json('false'),'$.verifiedMoves',json('false')) where id>1")
-                    out.execute('delete from move_attempt')
-                    out.execute('delete from pending')
-                    out.execute('delete from outgoing')
-                    out.execute('delete from mirrors')
-                    out.execute("update message set data=json_remove(data,'$.mirror') where box='draft'")
-                check(out.execute('pragma quick_check').fetchone()[0]=='ok','Backup verification failed.')
+        with closing(sqlite3.connect(temp,timeout=20)) as out:
+            if plan(store).get('full'):complete(out,store,path)
+            else:small(out,store.path,path)
+            # Restored snapshots must never replay historical IMAP operations.
+            out.execute("update account set data=json_set(data,'$.twoWay',json('false'),'$.syncDrafts',json('false'),'$.verifiedMoves',json('false')) where id>1")
+            out.execute("update message set data=json_remove(data,'$.mirror') where box='draft'")
+            out.commit()
+            check(out.execute('pragma quick_check').fetchone()[0]=='ok','Backup verification failed.')
         os.replace(temp,dest)
         for old in sorted(path.glob('Folio-????????-auto.db'),reverse=True)[plan(store).get('keep',2):]:
             old.unlink(missing_ok=True)
