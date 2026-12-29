@@ -55,6 +55,7 @@ def profile(b):
     check('INBOX' in a['selected'],'Missing inbox.')
     return a
 def calendar_profile(c):
+    check(c.get('kind')!='link','Private calendar links stay on this computer.')
     url=string(c['url'],4096)
     u=urlsplit(url)
     check(u.scheme=='https' and u.hostname and not u.username and not u.password and not u.query and not u.fragment,

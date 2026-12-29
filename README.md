@@ -4,7 +4,7 @@ Folio is a Windows email client with a local SQLite mailbox and optional AI assi
 
 ![Folio reading a fictional message about exhibition posters, with the inbox and follow-up views on the left](docs/inbox.png)
 
-**Folio 0.18.5** opens in a native Windows window using WebView2. Track follow-ups with due dates, or let a local model suggest them for your approval. The browser launchers remain available.
+**Folio 0.18.6** opens in a native Windows window using WebView2. Track follow-ups with due dates, or let a local model suggest them for your approval. The browser launchers remain available.
 
 [Windows guide](README.txt) · [Feature notes](CHANGELOG.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md)
 

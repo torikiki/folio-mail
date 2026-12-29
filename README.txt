@@ -1,4 +1,4 @@
-Folio 0.18.5 · Windows x64 · 29 December 2026
+Folio 0.18.6 · Windows x64 · 29 December 2026
 
 First launch
 
@@ -14,6 +14,15 @@ First launch
 4. Open Folio.exe for your existing profile. The cache and account settings
    stay in %LOCALAPPDATA%\Folio. The test profile uses Folio-Test instead.
    The app may resume syncing unlocked accounts and pending server actions.
+
+Gmail, iCloud and calendars
+In Settings > Accounts > Connect account, choose Gmail or Apple iCloud and
+follow the steps shown. Both need an app password, not your normal password.
+Outlook.com mail cannot be added, because Microsoft requires its own sign-in.
+In Settings > Calendars, add a Google or Microsoft calendar with its private
+link. Events are read-only and can appear with a delay set by the provider.
+Anyone who has the link can read the calendar. To cancel it, reset the link
+in Google Calendar or stop publishing it in Outlook.
 
 Account names and images
 

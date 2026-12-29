@@ -3,12 +3,12 @@ from urllib.parse import urlsplit
 from http.client import HTTPSConnection, HTTPConnection
 from xml.etree import ElementTree
 import json,re,os
-from engine import check,encoded,decoded,protect,Problem,MIB,tls,dumps
+from engine import gmail,check,encoded,decoded,protect,Problem,MIB,tls,dumps
 
 def dates(year,month):
     start=date(year,month,1)
     return start,(start+timedelta(days=32)).replace(day=1)
-def expand(source,start,end,zone=None):
+def expand(source,start,end,zone=None,lenient=False):
     """List events once per day they cover. Times use the computer's zone unless given."""
     import icalendar,recurring_ical_events
     # Guard against frequency explosions in external calendars.
@@ -19,7 +19,7 @@ def expand(source,start,end,zone=None):
     cal=icalendar.Calendar.from_ical(source)
     result=[]
     # Look one day either side. An event can fall in another month once converted to local time.
-    for event in recurring_ical_events.of(cal).between(start-day,end+day):
+    for event in recurring_ical_events.of(cal,skip_bad_series=lenient).between(start-day,end+day):
         begins=local(event.decoded('dtstart'))
         ends=local(event.decoded('dtend',begins))
         timed=isinstance(begins,datetime)
@@ -63,8 +63,50 @@ def cal_read(url,user,pw,year,month):
         return sorted(out,key=lambda a:(a['date'],a['time']))
     finally: conn.close()
 from urllib.parse import urljoin,quote
+def link_url(value):
+    """A private calendar link works like a password. Accept only a plain HTTPS address."""
+    url=re.sub(r'^webcals?://','https://',str(value or '').strip(),flags=re.I)
+    try:u=urlsplit(url);u.port
+    except ValueError:u=urlsplit('')
+    check(u.scheme=='https' and u.hostname and u.hostname.isascii() and u.username is None and len(url)<=4096
+          and not re.search(r'[\x00-\x20\x7f-\uffff]',url),'Paste the whole calendar link. It starts with https:// or webcal://.')
+    check(not u.path.lower().endswith('.html') and not re.search(r'(^|&)cid=',u.query) and '/embed' not in u.path,
+          'That link opens a web page. Copy the iCal or ICS link instead.')
+    return url.split('#')[0]
+def link_read(url):
+    """Download a calendar link. Folio sends no login or other information."""
+    for _ in range(5):
+        u=urlsplit(url)
+        conn=HTTPSConnection(u.hostname,u.port or 443,context=tls(),timeout=30)
+        try:
+            conn.request('GET',request_target(url),headers={'Accept':'text/calendar','User-Agent':'Folio'})
+            res=conn.getresponse()
+            if res.status in (301,302,303,307,308):
+                url=link_url(urljoin(url,res.getheader('Location') or ''))
+                continue
+            check(res.status not in (401,403,404,410),'The calendar link no longer works, or it is not the private one. Copy it again from your calendar settings.')
+            check(res.status==200,'The calendar service returned HTTP '+str(res.status)+'. Try again later.')
+            raw=res.read(16*MIB+1)
+        finally:conn.close()
+        check(len(raw)<=16*MIB,'This calendar is over 16 MiB.')
+        text=raw.decode('utf-8-sig','replace')
+        check(text.lstrip()[:15].upper()=='BEGIN:VCALENDAR','That link did not return a calendar. Copy the iCal or ICS link.')
+        return text
+    raise Problem('The calendar link redirects too often.')
+def link_events(store,key,url,year,month,fresh=False):
+    old=store.feeds.get(key)
+    if fresh or not old or old[0]!=url or time.monotonic()-old[1]>=285:
+        old=store.feeds[key]=(url,time.monotonic(),link_read(url))
+    try:return sorted(expand(old[2],*dates(year,month),lenient=True),key=lambda a:(a['date'],a['time'])),old[2]
+    except Problem:raise
+    except Exception:raise Problem('Folio could not read this calendar.') from None
 import threading,time
 cal_lock=threading.Lock()
+
+ICLOUD='imap.mail.me.com'
+def partner(host,server):
+    # Apple keeps mail and calendars of one account on different servers of its own.
+    return host.lower()==ICLOUD and bool(re.fullmatch(r'(?:p\d{1,4}-)?caldav\.icloud\.com',server))
 
 class ApprovalRequired(Problem):
     def __init__(self,server):
@@ -95,7 +137,7 @@ def trusted_url(host,base,href,allowed=(),*,advertised=False):
         check(u.scheme=='https','Folio requires an HTTPS calendar service.')
     check(port!=0,'The calendar server returned port zero.')
     authority=server if port in (None,443) else f'{server}:{port}'
-    if authority!=host.lower() and authority not in allowed:
+    if authority!=host.lower() and authority not in allowed and not partner(host,authority):
         raise ApprovalRequired(authority)
     safe="/:@!$&'()*+,;=-._~%"
     path=quote(u.path or '/',safe=safe)
@@ -142,7 +184,7 @@ def propfind(host,url,user,password,depth=0,probe=False,allowed=()):
 
 def discover(a,pw,allowed=()):
     host=a['host']
-    base='https://'+host+'/.well-known/caldav'
+    base='https://caldav.icloud.com/' if host.lower()==ICLOUD else 'https://'+host+'/.well-known/caldav'
     user=a['user']
     def fetch(base,path,depth=0,probe=False):
         target=trusted_url(host,base,path,allowed,advertised=True)
@@ -186,7 +228,8 @@ def collections(a,url,root,allowed):
 def linked_calendars(store,cals,refresh,warnings,request,servers):
     import hashlib
     for a in store.accounts():
-        if a['kind']!='imap' or not a.get('autoCal',True):continue
+        # Google calendars refuse passwords. They are added with a private link.
+        if a['kind']!='imap' or not a.get('autoCal',True) or gmail(a['host']):continue
         key='discovery:'+str(a['id'])
         state=store.get(key,{})
         allowed=state.get('allowed',[])
@@ -252,11 +295,27 @@ def calendar_locked(store,p):
         store.keys[key]=pw
         store.set('cal',cals)
         store.set(f'cal:{key}:{y}-{m}',result)
+    elif op=='link':
+        import uuid,hashlib
+        url=link_url(p['url'])
+        mark=hashlib.sha256(url.encode()).hexdigest()[:24]
+        key=next((k for k,c in cals.items() if c.get('mark')==mark),None) or uuid.uuid4().hex
+        result,text=link_events(store,key,url,y,m,True)
+        title=re.search(r'^X-WR-CALNAME[^:\r\n]*:([^\r\n]+)',text,re.M)
+        name=(p.get('name') or '').strip() or (title[1].strip() if title else '') or 'Calendar'
+        # Show only the server. Whoever has the full link can read the calendar.
+        cals[key]=dict(name=name[:120],url='https://'+urlsplit(url).netloc,user='',kind='link',mark=mark,
+                       secret=encoded(protect(url.encode())) if p.get('remember') else '')
+        store.keys[key]=url
+        store.set('cal',cals)
+        store.set(f'cal:{key}:{y}-{m}',result)
+        store.set(f'updated:cal:{key}:{y}-{m}',time.time())
     elif op=='delete':
         cals.pop(key,None)
+        store.feeds.pop(key,None)
         store.set('cal',cals)
         store.keys.pop(key,None)
-        with store.db() as c: c.execute('delete from config where k like ?',('cal:'+key+':%',))
+        with store.db() as c: c.execute('delete from config where k like ? or k like ?',('cal:'+key+':%','updated:cal:'+key+':%'))
     elif op=='import':
         raw=decoded(p['data'])
         check(len(raw)<2*MIB,'Calendar file too large.')
@@ -272,7 +331,7 @@ def calendar_locked(store,p):
             try:
                 pw=store.password(c['linked']) if c.get('linked') else store.keys.get(k) or (protect(decoded(c['secret']),True).decode() if c['secret'] else '')
                 check(pw,'Reconnect the session-only calendar.')
-                store.set(rec,cal_read(c['url'],c['user'],pw,y,m))
+                store.set(rec,link_events(store,k,pw,y,m,op=='refresh')[0] if c.get('kind')=='link' else cal_read(c['url'],c['user'],pw,y,m))
                 store.set('updated:'+rec,time.time())
             except Exception as e:
                 from engine import err
@@ -282,7 +341,7 @@ def calendar_locked(store,p):
     if source:
         try: data.extend({**r,'calendar':'Imported'} for r in expand(source,*dates(y,m)))
         except Exception: warnings.append('Could not read the imported calendar.')
-    return dict(events=data,servers=servers,calendars=[dict(id=k,name=c['name'],user=c['user'],url=c['url'].split('?',1)[0] if c.get('linked') else c['url'],linked=c.get('linked'),locked=c.get('locked',not(c.get('secret') or k in store.keys))) for k,c in cals.items()],imported=bool(source),warnings=warnings)
+    return dict(events=data,servers=servers,calendars=[dict(id=k,name=c['name'],user=c['user'],url=c['url'].split('?',1)[0] if c.get('linked') else c['url'],linked=c.get('linked'),link=c.get('kind')=='link',locked=c.get('locked',not(c.get('secret') or k in store.keys))) for k,c in cals.items()],imported=bool(source),warnings=warnings)
 
 def chat(model,system,text,answer,memory=None,form=None):
     """Ask local Ollama once. Return the text and whether it stopped before the end."""

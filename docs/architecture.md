@@ -7,7 +7,7 @@
 3. `app/engine.py` owns the SQLite store, message parsing, IMAP retrieval and SMTP submission. `app/fast.py` handles incremental state. `app/mail_sync.py` tracks server writes. `app/watcher.py` reports mailbox changes.
 4. `app/recovery.py` handles snapshots and delivery history. `app/transfer.py` imports and exports selected settings. Treat these exports as private.
 5. `app/review.py` asks local Ollama about one conversation. `app/assistant.py` runs these reviews in the background when enabled. `app/duedates.py` reads English and Italian deadlines. `app/reminders.py` counts due items and wakes snoozed mail.
-6. `app/services.py` provides CalDAV, calendar parsing and the local Ollama client. `app/meaning.py` indexes mail for search by meaning in `search.db`, which can be rebuilt and is not backed up. `app/writing.py` builds the requests for summaries, reply drafts and polishing. `app/smart.py` and `app/askmail.py` implement search and mail questions.
+6. `app/services.py` provides CalDAV, private calendar links (stored like passwords), calendar parsing and the local Ollama client. `app/meaning.py` indexes mail for search by meaning in `search.db`, which can be rebuilt and is not backed up. `app/writing.py` builds the requests for summaries, reply drafts and polishing. `app/smart.py` and `app/askmail.py` implement search and mail questions.
 
 ### Contact lookup
 

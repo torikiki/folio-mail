@@ -545,6 +545,43 @@ function accountBadge(m){
  const label=boxes.some(b=>b.id!==m.acct&&b.name===name)?addresses[m.acct]:name
  return '<span class="accountBadge ell" title="'+esc(addresses[m.acct]||name)+'" style="border-color:'+accountColor(m.acct)+'">'+esc(label)+'</span>'
 }
+// The list scrolls as one. Only the rows near the view are in the page, in blocks of 50.
+// Blocks further away keep their height, so the scroll bar shows the whole folder.
+const BLOCK=50
+let blocks=[],blockHeights=[],blockLook='',blockTimer=0,rowHigh={}
+// Remember each guess. A guess that changes between two drawings would move the list.
+function blockHigh(i){
+ const {size}=blocks[i],old=blockHeights[i]
+ if(old?.size===size)return old.high
+ return measured(i,Math.round(size*(rowHigh.look===blockLook?rowHigh.px:preferences.density==='Dense'?56:80)))
+}
+function measured(i,high){
+ blockHeights[i]={high,size:blocks[i].size}
+ return high
+}
+function fillBlocks(){
+ const pane=side.querySelector('.scroll')
+ if(!pane?.querySelectorAll||!pane.clientHeight)return
+ // A filled block can change height and bring the next one into view, so look again.
+ for(let turn=0;turn<4;turn++){
+  let changed=false
+  for(const el of pane.querySelectorAll('.block')){
+   const i=+el.dataset.block,b=blocks[i],top=el.offsetTop-pane.scrollTop,high=el.offsetHeight
+   const near=top<pane.clientHeight*2.5&&top+high>-pane.clientHeight*1.5
+   if(b.filled){measured(i,high);if(b.size===BLOCK)rowHigh={look:blockLook,px:high/BLOCK}}
+   if(near&&!b.filled){
+    el.innerHTML=b.html();el.style.height='';b.filled=changed=true
+    measured(i,el.offsetHeight)
+    // Keep what is in view still when rows above it turn out taller or shorter.
+    if(top+high<=0)pane.scrollTop+=el.offsetHeight-high
+   }else if(b.filled&&!b.keep&&(top>pane.clientHeight*4||top+high<-pane.clientHeight*3)){
+    el.style.height=high+'px';el.innerHTML='';b.filled=false
+   }
+  }
+  if(!changed)return
+  loadLogos().catch(failure)
+ }
+}
 function list(reset){
  const canDismiss=followView()
  const q=query.value.trim(),old=reset?0:side.querySelector('.scroll')?.scrollTop||0
@@ -587,11 +624,11 @@ function list(reset){
   if(picked.size&&!picked.has(sel))sel=picked.values().next().value
  }
  if(reset||!visible.some(m=>m.id===sel)){sel=visible[0]?.id??-1;anchor=null}
- let last='',text='',name=q?'Search results':pretty(folder)
+ const name=q?'Search results':pretty(folder)
  const pos=Math.max(0,rows.findIndex(r=>r.items.some(m=>m.id===sel)))
- const from=Math.floor(pos/150)*150
- let paging=''
- if(rows.length>150)paging=`<div class="pager">${btn('ChevronLeft','Previous page','jump:'+rows[Math.max(0,from-150)].head.id)}${from+1}–${Math.min(from+150,rows.length)} of ${rows.length}${btn('ChevronRight','Next page','jump:'+rows[from+150]?.head.id)}</div>`
+ const look=[preferences.density,preferences.size,preferences.faces,side.offsetWidth].join()
+ if(reset||look!==blockLook)blockHeights=[]
+ blockLook=look
  function entry(m,row=null,child=false){
   const many=row&&row.items.length>1,sent=m.out
   const label=sent?'To '+(m.to||team[m.p][0]):m.name||m.address
@@ -603,15 +640,33 @@ function list(reset){
  ${preferences.faces?avatar(m.p):''}<div class="grow"><div class="byline"><span class="ell name">${esc(heading)}</span>${accountBadge(m)}${many?'<span class="threadnum">'+row.items.length+icon(row.open?'ChevronDown':'ChevronRight')+'</span>':''}${grow}${m.pin?icon("Pin","accent"):""}${m.files.length?icon('Paperclip','meta'):''}${m.flag?btn('Flag','Remove flag','flag:'+m.id,'gold'):''}<time title="${m.day} · ${m.time}">${byDue?(m.day==='Today'?m.time:m.day):(child?m.day+' · ':'')+m.time}</time></div>
  ${tags?'<div class="tagged"><div class="ell subject">'+esc(second)+'</div>'+tags+'</div>':'<div class="ell subject">'+esc(second)+'</div>'}${child?'':'<div class="ell snippet">'+esc(m.partial?"Header only · "+bytes(m.partial):pre(m))+'</div>'}</div>${canDismiss?btn('Check','Dismiss from '+pretty(folder)+' (D)','dismiss:'+m.id,'dismissRow'):''}</div>`
  }
- rows.slice(from,from+150).forEach(row=>{
-  const date=today?todayGroup(row.head):byDue?dueGroup(row.head.due):row.head.day
+ const dated=row=>today?todayGroup(row.head):byDue?dueGroup(row.head.due):row.head.day
+ const draw=from=>()=>{
+ let text='',last=from?dated(rows[from-1]):''
+ rows.slice(from,from+BLOCK).forEach(row=>{
+  const date=dated(row)
   if(date!==last){text+='<div class="group">'+date+'</div>';last=date}
   text+=entry(row.head,row)
   if(row.open&&row.items.length>1)text+=row.items.map(m=>entry(m,null,true)).join('')
  })
+ return text
+ }
+ blocks=[]
+ for(let from=0;from<rows.length;from+=BLOCK)blocks.push({html:draw(from),size:Math.min(BLOCK,rows.length-from),keep:pos>=from&&pos<from+BLOCK})
+ const view=side.querySelector('.scroll')?.clientHeight||900
+ let y=0
+ const text=blocks.map((b,i)=>{
+  const high=blockHigh(i)
+  b.filled=b.keep||y<old+view*2.5&&y+high>old-view*1.5
+  y+=high
+  return `<div class="block" data-block="${i}"${b.filled?'':` style="height:${high}px"`}>${b.filled?b.html():''}</div>`
+ }).join('')
 
- side.innerHTML=`<div class="panehead"><h2 class="ell">${picked.size>1?picked.size+' selected':esc(name)}</h2>${picked.size>1?btn('Ellipsis','Selection actions','bulkMenu')+btn('X','Clear selection','clearRange'):'<span class="count">'+rows.length+'</span>'}${grow}${!q&&picked.size<2&&unreadIn('view:'+folder).length?btn('MailOpen','Mark all as read','markRead'):''}${btn('ListFilter','Filter · '+filter,'filter',filter==='All mail'?'':'on')}${btn(reverse?'ArrowUpNarrowWide':'ArrowDownWideNarrow','Reverse order','sort',reverse?'on':'')}</div>`+(filter!=='All mail'?`<button class="option on" data-act="filterBy:All mail">${filter}${grow}${icon('X','small')}</button>`:'')+(today?todayTools():canDismiss?followTools():smartView()&&!q?smartTools():'')+paging+`<div class="scroll">${text||'<div class="empty">'+(today&&filter==='All mail'?icon('CircleCheck')+'Nothing to do today':icon('Inbox')+'No matching mail'+(canDismiss&&filter==='All mail'?'<p class="tip">'+(folder==='Waiting for reply'?'Right-click a sent email and choose Track reply.':'Right-click a received email and choose Needs attention.')+'</p>':''))+'</div>'}</div>`
- side.querySelector('.scroll').scrollTop=old
+ side.innerHTML=`<div class="panehead"><h2 class="ell">${picked.size>1?picked.size+' selected':esc(name)}</h2>${picked.size>1?btn('Ellipsis','Selection actions','bulkMenu')+btn('X','Clear selection','clearRange'):'<span class="count">'+rows.length+'</span>'}${grow}${!q&&picked.size<2&&unreadIn('view:'+folder).length?btn('MailOpen','Mark all as read','markRead'):''}${btn('ListFilter','Filter · '+filter,'filter',filter==='All mail'?'':'on')}${btn(reverse?'ArrowUpNarrowWide':'ArrowDownWideNarrow','Reverse order','sort',reverse?'on':'')}</div>`+(filter!=='All mail'?`<button class="option on" data-act="filterBy:All mail">${filter}${grow}${icon('X','small')}</button>`:'')+(today?todayTools():canDismiss?followTools():smartView()&&!q?smartTools():'')+`<div class="scroll">${text||'<div class="empty">'+(today&&filter==='All mail'?icon('CircleCheck')+'Nothing to do today':icon('Inbox')+'No matching mail'+(canDismiss&&filter==='All mail'?'<p class="tip">'+(folder==='Waiting for reply'?'Right-click a sent email and choose Track reply.':'Right-click a received email and choose Needs attention.')+'</p>':''))+'</div>'}</div>`
+ const pane=side.querySelector('.scroll')
+ pane.scrollTop=old
+ pane.onscroll=()=>{if(!blockTimer)blockTimer=requestAnimationFrame(()=>{blockTimer=0;fillBlocks()})}
+ fillBlocks()
 }
 
 function displayMessage(source,body){
@@ -780,7 +835,7 @@ function settings(){
  <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
  <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.18.5 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><p class="meta">Folio 0.18.6 · Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -1664,10 +1719,36 @@ function fromLabel({fromName='',address}){
  const name=fromName.trim()
  return name&&address?name+' <'+address+'>':address||name
 }
+// Servers of common providers. Google and Apple accept other mail apps only with an app password.
+const outLink=(url,text)=>`<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`
+const mailServices={
+ gmail:{name:'Gmail',host:'imap.gmail.com',port:993,smtp:'smtp.gmail.com',smtpPort:465,domains:/@(gmail|googlemail)\.com$/i,
+  help:()=>'<strong>Gmail needs an app password</strong><ol><li>Turn on '+outLink('https://myaccount.google.com/signinoptions/twosv','2-Step Verification')+' in your Google account, if it is off.</li><li>Open '+outLink('https://myaccount.google.com/apppasswords','App passwords')+', type Folio and choose Create.</li><li>Paste the 16 letters into Password below. Your normal Google password does not work here.</li></ol>For Google Calendar, use Calendars → Google Calendar.'},
+ icloud:{name:'Apple iCloud',host:'imap.mail.me.com',port:993,smtp:'smtp.mail.me.com',smtpPort:587,domains:/@(icloud|me|mac)\.com$/i,
+  help:()=>'<strong>iCloud Mail needs an app-specific password</strong><ol><li>Open '+outLink('https://account.apple.com/account/manage','your Apple Account')+' and choose Sign-In and Security → App-Specific Passwords.</li><li>Create one named Folio and paste it into Password below. Your normal Apple password does not work here.</li></ol>Your iCloud calendars are added too. If your address uses your own domain, enter your @icloud.com address as Login.'},
+ domino:{name:'Domino',host:'mail.domino.it',port:143,smtp:'smtp01.dominonetwork.net',smtpPort:465},
+ other:{name:'Other',host:'',port:993,smtp:'',smtpPort:587}
+}
+const microsoftMail=/@(outlook|hotmail|live|msn)\.[a-z.]+$/i
+function mailService(k){
+ const s=mailServices[k],help=$('#serviceHelp')
+ $('#host').value=s.host;$('#port').value=s.port;$('#smtp').value=s.smtp;$('#smtpPort').value=s.smtpPort;$('#password').value=''
+ help.innerHTML=s.help?.()||'';help.hidden=!s.help
+ document.querySelectorAll('.providers button').forEach(x=>x.classList.toggle('on',x.dataset.act==='mailService:'+k))
+}
+function guessService(){
+ const address=$('#address').value.trim(),help=$('#serviceHelp')
+ if(!help)return
+ if(microsoftMail.test(address)){
+  help.innerHTML='<strong>Outlook.com mail cannot be added yet</strong><p>Microsoft accepts only its own sign-in page for these accounts, and Folio does not support it. You can add your calendar in Calendars → Microsoft calendar.</p>'
+  help.hidden=false
+ }else if(!$('#host').value)for(const k in mailServices)if(mailServices[k].domains?.test(address))mailService(k)
+}
 function setup(id,parent='manage'){
  const b=box(+id)||{},locked=b.id?'disabled':''
  const fields=(b.boxes||[]).map((f,i)=>f.id==='INBOX'?'':checkField(f.name,'folder'+i,b.selected.includes(f.id))).join('')
- settingsPage(b.id?'Mailbox settings':'Connect account',`<div class="flex"><span class="meta">IMAP · Sync options</span>${grow}${b.id?'':button('Domino','domino')+button('Other','other')}</div>
+ settingsPage(b.id?'Mailbox settings':'Connect account',`<div class="flex"><span class="meta">IMAP · Sync options</span>${grow}</div>
+ ${b.id?'':'<div class="flex providers">'+Object.keys(mailServices).map(k=>button(mailServices[k].name,'mailService:'+k)).join('')+'</div><div id="serviceHelp" class="notice" hidden></div>'}
  ${textField('Account name','name',b.name??'','Only shown in Folio')}
  ${textField('From name','fromName',b.fromName??'','Name recipients see (optional)','text','maxlength="160"')}
  ${textField('Email','address',b.address,'Your work email','email',locked)}
@@ -1699,6 +1780,7 @@ function setup(id,parent='manage'){
  const previewFrom=()=>{$('#fromPreview').textContent=fromLabel({fromName:$('#fromName').value,address:$('#address').value.trim()})||'your email address'}
  $('#fromName').oninput=$('#address').oninput=previewFrom
  previewFrom()
+ $('#address').onchange=guessService
  const showDraftSetting=()=>{$('#draftSyncOptions').hidden=!$('#twoWay').checked}
  $('#twoWay').onchange=showDraftSetting;showDraftSetting()
  const depth=()=>$('#allMailTip').hidden=$('#limit').value!=='0'
@@ -2532,6 +2614,32 @@ async function serverDecision(op,index,el){
   if(mode===1)await loadEvents(false)
  }finally{el.disabled=false}
 }
+// Google and Microsoft calendars open to other apps only through a private link, unless an app is registered with them.
+const calendarLinks={
+ google:{title:'Google Calendar',steps:()=>'<li>Open '+outLink('https://calendar.google.com/calendar/r/settings','Google Calendar settings')+' on a computer.</li><li>On the left, under Settings for my calendars, choose the calendar.</li><li>Scroll to Integrate calendar and copy <strong>Secret address in iCal format</strong>.</li>',
+  note:'On a work account this address can be missing if your administrator turned it off.',hint:'https://calendar.google.com/calendar/ical/…/basic.ics'},
+ microsoft:{title:'Microsoft calendar',steps:()=>'<li>Open '+outLink('https://outlook.live.com/calendar/0/options/calendar/SharedCalendars','Outlook.com calendar settings')+' or, for work, '+outLink('https://outlook.office.com/calendar/options/calendar/SharedCalendars','Outlook on the web')+'.</li><li>Under Shared calendars → Publish a calendar, choose the calendar and Can view all details, then Publish.</li><li>Copy the <strong>ICS</strong> link, not the HTML one.</li>',
+  note:'On a work account this option can be missing if your administrator turned it off.',hint:'https://outlook.live.com/owa/calendar/…/calendar.ics'},
+ other:{title:'Calendar link',steps:()=>'<li>In your calendar, look for a private iCal, ICS or webcal link.</li><li>Copy the whole link.</li>',note:'',hint:'https://… or webcal://…'}
+}
+function calendarLink(k){
+ const s=calendarLinks[k]
+ settingsPage(s.title,`<ol>${s.steps()}</ol>
+ ${textField('Link','linkUrl','',s.hint,'password')}
+ ${textField('Name','linkName','','Taken from the calendar if you leave this blank')}
+ <p class="tip">You can read events here, not change them. New events appear when the provider updates the link, which can take some hours. Anyone who has this link can read the calendar, so keep it private.${windows?' Folio stores it with Windows account protection.':' Folio forgets it when you quit.'} ${s.note}</p>
+ <div id="feedback" role="status"></div><div class="flex formend">${grow}${button('Cancel','calendar')}${button('Add calendar','saveLink',true)}</div>`,'calendar')
+ $('#linkUrl').focus()
+}
+async function saveCalendarLink(el){
+ const url=$('#linkUrl').value.trim()
+ if(!url)throw Error('Paste the calendar link first.')
+ el.disabled=true;$('#feedback').className='tip';$('#feedback').textContent='Reading the calendar…'
+ try{
+  await calReq('link',{url,name:$('#linkName').value,remember:windows})
+  if(el.isConnected){close();action('mode:1')}
+ }finally{el.disabled=false}
+}
 async function calendars(data){
  const origin=shade.firstElementChild
  data=data||await calReq('list')
@@ -2541,9 +2649,11 @@ async function calendars(data){
  settingsPage('Calendars',`<p class="tip">Read-only · Times use this computer’s time zone. Automatic refresh every five minutes. Folio finds your calendars automatically.</p>
  ${data.servers.map(serverRow).join('')}
  ${data.warnings.map(x=>'<p class="error">'+esc(x)+'</p>').join('')}
- ${data.calendars.map((c,i)=>`<div class="flex">${icon('CalendarDays')}${esc(c.name)}${grow}${c.linked?button(c.locked?'Unlock account':'Linked · '+accounts[c.linked],'setup:'+c.linked):(c.locked?button('Reconnect','prefillCal:'+i):'')+btn('Trash2','Remove from Folio','uncal:'+c.id)}</div>`).join('')}
+ ${data.calendars.map((c,i)=>`<div class="flex">${icon('CalendarDays')}${esc(c.name)}${grow}${c.linked?button(c.locked?'Unlock account':'Linked · '+accounts[c.linked],'setup:'+c.linked):(c.locked?button('Reconnect',c.link?'calendarLink:other':'prefillCal:'+i):'')+btn('Trash2','Remove from Folio','uncal:'+c.id)}</div>`).join('')}
  ${data.imported?`<div class="flex">Imported calendar${grow}${btn('Trash2','Remove import','uncal:import')}</div>`:''}
- <hr><div class="flex">${button('Import .ics','ics')}${grow}${button('Find calendars','findcal')}</div>
+ <hr><div class="flex">${button('Google Calendar','calendarLink:google')}${button('Microsoft calendar','calendarLink:microsoft')}${button('Other link','calendarLink:other')}</div>
+ <p class="tip">iCloud calendars appear by themselves when you connect iCloud Mail in Accounts.</p>
+ <div class="flex">${button('Import .ics','ics')}${grow}${button('Find calendars','findcal')}</div>
  <div id="feedback"></div>
  <details id="manualCal" style="margin-top:16px"><summary style="cursor:pointer">Advanced settings · Connect manually</summary>${textField('Name','calName','','Calendar')}${textField('CalDAV','url','','https://…/calendar/') }${textField('Login','calUser')}${textField('Password','calPass','','Password or app password','password')}
  ${windows?checkField('Remember with Windows account protection','calRemember',false):''}
@@ -2613,19 +2723,13 @@ function handleLive(k,v,el,m){
  case 'backups':case 'backupNow':run(backups(k==='backupNow').catch(e=>{if($('#backupNow'))$('#backupNow').disabled=false;throw e}));break
  case 'backupSave':run(backups(false,{folder:$('#backupFolder').value,keep:+$('#backupKeep').value,full:$('#backupFull').checked}));break
  case 'manage':manage();break
- case 'domino':case 'other':{
- const preset=k==='domino'
- $('#host').value=preset?'mail.domino.it':''
- $('#port').value=preset?143:993
- $('#smtp').value=preset?'smtp01.dominonetwork.net':''
- $('#smtpPort').value=preset?465:587
- $('#password').value=''
- break}
+ case 'mailService':mailService(v);break
+ case 'calendarLink':calendarLink(v);break
+ case 'saveLink':run(saveCalendarLink(el));break
  case 'connect':run(connect(+v,el));break
  case 'forget':run(ask('Remove this profile and delete its local mail, drafts and cached attachments? Server mail stays unchanged.','Remove').then(async ok=>{if(!ok)return;await api('forget',{id:+v});acct=0;close();await reload();change('Inbox')}));break
  case 'import':$('#eml').click();break
  case 'sync':run(syncAll());break
- case 'jump':if(byID(v)){clearRange();sel=+v;brief=false;expanded.clear();render();side.querySelector('.scroll').scrollTop=0}break
  case 'syncInfo':showSync();break
  case 'portable':transferSettings();break
  case 'exportSettings':run(exportSettings());break
