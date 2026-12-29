@@ -137,6 +137,23 @@ text can affect the decision. Skip leaves the message unchanged. A due
 date appears only when its words are in the message. The model
 cannot send mail, change folders or approve its own suggestions.
 
+Search by meaning
+
+Ask mail normally finds emails that contain your words. Search by meaning
+also finds emails that say the same thing in other words or in the other
+language, such as "who told me the goods would be late?". Turn it on in
+Settings > Local AI and choose Download search model. Ollama then downloads
+embeddinggemma (about 620 MB). Folio reads your downloaded mail once in the
+background, newest first, and pauses during sync and while you use AI. You
+can search before it has finished.
+Best matches come first, and the lower ones may be unrelated. Choose All
+words for exact words only. Dates, "unread" and sender filters still apply.
+With a model for answers, AI reads the eight best matches and says who wrote
+what. Check the emails it cites. Attachments and emails that are not fully
+downloaded are not searched. Quoted text counts only for its own email.
+The index is search.db in the Folio folder. It is not in backups. You can
+delete it while Folio is closed, and Folio builds it again.
+
 AI replies, summaries and polishing
 
 Draft reply opens a small box where you can say what the reply should tell

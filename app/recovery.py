@@ -170,6 +170,8 @@ def backup(store,manual=False):
             # Restored snapshots must never replay historical IMAP operations.
             out.execute("update account set data=json_set(data,'$.twoWay',json('false'),'$.syncDrafts',json('false'),'$.verifiedMoves',json('false')) where id>1")
             out.execute("update message set data=json_remove(data,'$.mirror') where box='draft'")
+            # Message IDs can mean other mail after a restore. This makes the search index start again.
+            out.execute("delete from config where k='meaning'")
             out.commit()
             check(out.execute('pragma quick_check').fetchone()[0]=='ok','Backup verification failed.')
         os.replace(temp,dest)

@@ -200,6 +200,8 @@ class Store:
         assistant.setup(self)
         import logos
         logos.setup(self)
+        import meaning
+        meaning.setup(self)
         self.search_lock=threading.Lock()
         self.people_lock=threading.Lock()
         self.search_index=None

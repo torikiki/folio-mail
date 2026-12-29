@@ -1,5 +1,6 @@
 """Read-only retrieval of bilingual evidence from the selected local cache."""
 import json,re,unicodedata
+import meaning
 import people_search as people
 from datetime import datetime
 from smart import parse_filters,accepts
@@ -72,6 +73,11 @@ def search(store,p):
     if ORDER in topics:labels.append('Orders')
     if expanded:labels.append('AI alternatives')
     own={a['address'].casefold() for a in store.accounts() if a.get('address')}
+    # Search by meaning runs beside the word search. Without it, or when it fails, words still work.
+    scores,near_error,near={},'',[]
+    if p.get('near') and meaning.enabled(store) and (extra or topics):
+        try:scores=meaning.nearest(store,query.strip() if filters else q)
+        except Problem as e:near_error=str(e)
     seen=set()
     replies={}
     ids={}
@@ -96,6 +102,7 @@ def search(store,p):
             outgoing=m.get('folder')=='Sent' or m['address'].casefold() in own
             m.update(json.loads(local))
             if not accepts(filters,m,stamp,outgoing):continue
+            if i in scores:near.append((scores[i][0],i,acct,stamp,outgoing,scores[i][1]))
             text=m.get('body','')
             if m.get('lazy') and len(text)>=1600:
                 text=c.execute("select json_extract(data,'$.body') from message where id=?",(i,)).fetchone()[0] or ''
@@ -122,11 +129,20 @@ def search(store,p):
             start=max(0,pos-120)
             excerpt=('…' if start else '')+' '.join(body[start:start+360].split())+('…' if len(body)>start+360 else '')
             hits.append(dict(id=i,acct=acct,stamp=stamp,title=title,name=m['name'],address=m['address'],excerpt=excerpt,likely=likely,outgoing=outgoing,mid=m.get('mid'),parent=(m.get('refs') or [None])[-1]))
-    for h in hits:
+    words={h['id'] for h in hits}
+    # Lift mail that also has every word of the question, so that names and numbers keep working.
+    near=sorted(((score+(.12 if i in words and required else 0),i,*rest) for score,i,*rest in near),reverse=True)[:meaning.LIMIT]
+    closest=[]
+    for score,i,acct,stamp,outgoing,part in near:
+        m=json.loads(store.row(i)['data'])
+        found=meaning.passages(m)
+        closest.append(dict(id=i,acct=acct,stamp=stamp,title=m['title'],name=m['name'],address=m['address'],excerpt=('…' if part else '')+(found[part] if part<len(found) else found[0])[:600],
+            likely=False,outgoing=outgoing,mid=m.get('mid'),parent=(m.get('refs') or [None])[-1],score=round(score,3)))
+    for h in hits+closest:
         follow=replies.get((h['acct'],h.pop('mid')),[])
         parent=ids.get((h['acct'],h.pop('parent')))
         h['related']=list(dict.fromkeys(x for x in [*follow,parent] if x and x!=h['id']))
-    return dict(filters=labels,requests=wants_request and ORDER in topics,order=ORDER in topics,scanned=scanned,partial=partial,hits=hits)
+    return dict(filters=labels,requests=wants_request and ORDER in topics,order=ORDER in topics,scanned=scanned,partial=partial,hits=hits,near=closest,near_error=near_error)
 
 def analyze(store,p):
     model=store.get('settings',{}).get('model','')
@@ -140,7 +156,7 @@ def analyze(store,p):
         check(not scope or scope==row['acct'],'Mailbox changed. Search again.')
         m=json.loads(row['data'])
         body=CUT.split(m['body'],1)[0]
-        excerpt=p['excerpts'][n-1][:400]
+        excerpt=p['excerpts'][n-1][:600]
         related=[]
         for rid in p.get('related',{}).get(str(i),[])[:3]:
             link=store.row(int(rid))
@@ -155,4 +171,4 @@ def analyze(store,p):
             x.pop('opening')
             x['related']=x['related'][:1]
         payload=json.dumps(dict(question=question,messages=sources),ensure_ascii=False)
-    return ollama(dict(memory=store.get('settings',{}).get('aiMemory'),task='evidence',model=model,text=payload))
+    return ollama(dict(memory=store.get('settings',{}).get('aiMemory'),task='nearest' if p.get('near') is True else 'evidence',model=model,text=payload))

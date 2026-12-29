@@ -2237,7 +2237,8 @@ async function smartSearch({expand=false,refresh=false}={}){
  s.busy=expand?'Expanding the search with '+options.model+'…':'Searching…';s.error='';s.top=newest()
  if(!refresh)render()
  try{
-  const data=await api('askSearch',{question:s.question,account:s.account,expand})
+  const data=await api('askSearch',{question:s.question,account:s.account,expand,near:!expand})
+  if(!data.hits.length&&data.near?.length){data.hits=data.near.slice(0,10);data.meaning=true;data.filters=[...data.filters,'Closest in meaning']}
   if(data.hits.some(m=>!byID(m.id)))await reload()
   if(s!==smartState)return
   const first=!s.data
@@ -2260,7 +2261,7 @@ async function smartSum(){
  if(s.busy||!rows.length)return
  s.busy='Summarising with '+options.model+'…';s.error='';render()
  try{
-  s.answer=await api('askSummary',{account:s.account,question:s.question,ids:rows.map(m=>m.id),excerpts:rows.map(m=>m.excerpt),related:Object.fromEntries(rows.map(m=>[m.id,m.related||[]]))})
+  s.answer=await api('askSummary',{account:s.account,question:s.question,ids:rows.map(m=>m.id),excerpts:rows.map(m=>m.excerpt),related:Object.fromEntries(rows.map(m=>[m.id,m.related||[]])),near:!!s.data.meaning})
   s.sources=rows.map(m=>m.id)
  }catch(e){s.error=e.message}
  finally{s.busy=''}
@@ -2307,6 +2308,11 @@ function contactResults(s,target){
  ${s.offset?btn('ChevronLeft','Previous eight','askPrev'):''}${s.offset+8<list.length?btn('ChevronRight','Next eight','askNext'):''}</div>
  ${batch.map(m=>`<button class="askHit" data-act="askOpen:${m.id}"><span class="flex"><b class="ell">${m.people.filter(p=>!s.person||p.address===s.person).map(p=>esc(p.role+' · '+p.address)).join(' · ')}</b>${grow}<time>${askDate(m)}</time></span><strong>${esc(m.title)}</strong><span>${m.headerOnly?'Header only':esc(m.excerpt)}</span><small>${esc(accounts[m.acct])} · From ${esc(m.name)}</small></button>`).join('')}`
 }
+function nearNote(d){
+ if(d.near_error)return 'Search by meaning is not available: '+esc(d.near_error)+' Showing exact words only.'
+ if(options.meaning!==true)return 'Only emails with all your words are found. '+button('Turn on search by meaning','ai')
+ return meaningInfo.total&&meaningInfo.done<meaningInfo.total?'Search by meaning has read '+meaningInfo.done.toLocaleString()+' of '+meaningInfo.total.toLocaleString()+' emails so far, newest first.':''
+}
 function askDraw(s){
  if(s!==askState||!$('#askResults'))return
  const target=$('#askResults')
@@ -2314,12 +2320,13 @@ function askDraw(s){
  if(s.data.contact)return contactResults(s,target)
  const {scanned,partial,order,hits}=s.data
  const matches=hits.filter(m=>m.likely)
- const list=s.only?matches:hits
+ const list=askRows(s),near=s.data.near||[]
  const batch=list.slice(s.offset,s.offset+8)
  const latest=matches[0]
- const nav=`<div class="flex askBar">${order?button('Likely requests · '+matches.length,'askLikely',s.only):''}${button('All matches · '+hits.length,'askAll',!s.only)}${grow}${list.length?s.offset+1+'–'+(s.offset+batch.length)+' / '+list.length:''}${s.offset?btn('ChevronLeft','Previous eight','askPrev'):''}${s.offset+8<list.length?btn('ChevronRight','Next eight','askNext'):''}</div>`
- target.innerHTML=`<p class="tip">${scanned.toLocaleString()} messages checked${partial?' · '+partial+' header-only messages skipped':''} · Newest first${s.data.filters.map(x=>' · '+esc(x)).join('')}</p>
- ${latest?`<div class="askLead">Latest likely request · <b>${esc(latest.name)}</b> · ${askDate(latest)}</div>`:order?'<p class="tip">No clear order request identified. Check the broader matches.</p>':''}
+ const nav=`<div class="flex askBar">${near.length?button('Best matches','askNear',s.near):''}${order?button('Likely requests · '+matches.length,'askLikely',s.only):''}${button((near.length?'All words · ':'All matches · ')+hits.length,'askAll',!s.only&&!s.near)}${grow}${list.length?s.offset+1+'–'+(s.offset+batch.length)+' / '+list.length:''}${s.offset?btn('ChevronLeft','Previous eight','askPrev'):''}${s.offset+8<list.length?btn('ChevronRight','Next eight','askNext'):''}</div>`
+ target.innerHTML=`<p class="tip">${scanned.toLocaleString()} messages checked${partial?' · '+partial+' header-only messages skipped':''} · ${s.near?'Closest in meaning first. The lower ones may be unrelated':'Newest first'}${s.data.filters.map(x=>' · '+esc(x)).join('')}</p>
+ <p class="tip" id="nearNote">${nearNote(s.data)}</p>
+ ${s.near?'':latest?`<div class="askLead">Latest likely request · <b>${esc(latest.name)}</b> · ${askDate(latest)}</div>`:order?'<p class="tip">No clear order request identified. Check the broader matches.</p>':''}
  ${nav}
  <div class="askSummary">${esc(s.answer||s.error||(s.busy?'Working with '+options.model+'…':!askModel()?'Set up Settings → Local AI for Qwen summaries.':'Select a message to open it.'))}</div>
  <div class="flex askBar">${s.answer?'<span class="meta">AI summary of this page · Check the sources</span>':''}${grow}${askModel()&&!s.busy?button('Expand search with AI','askExpand')+(batch.length?button('Summarize','askSum'):''):''}</div>
@@ -2331,24 +2338,27 @@ async function askRun(expand){
  if(!question)return
  const s=askState={question,account:acct,offset:0,busy:true,found:askState?.found}
  askDraw(s)
+ if(options.meaning===true)refreshMeaning().catch(()=>{})
  try{
-  s.data=await api('askSearch',{question,account:acct,expand})
-  s.found=new Set(s.data.hits.map(m=>m.id))
-  s.only=s.data.requests
-  if(s.only)s.found=new Set(s.data.hits.filter(m=>m.likely).map(m=>m.id))
+  s.data=await api('askSearch',{question,account:acct,expand,near:!expand})
+  // A question about order requests has its own list. Everything else starts with the best match.
+  s.only=s.data.requests&&(!s.data.near?.length||s.data.hits.some(m=>m.likely))
+  s.near=!s.only&&!!s.data.near?.length
+  s.found=new Set(askRows(s).map(m=>m.id))
   s.busy=false
   if(s!==askState||!$('#askResults'))return
   askDraw(s)
-  if(!s.data.contact&&askModel()&&s.data.hits.length)await askSum()
+  if(!s.data.contact&&askModel()&&askRows(s).length)await askSum()
  }catch(e){s.error=e.message;s.busy=false;askDraw(s)}
 }
+const askRows=s=>s.near?s.data.near:s.data.hits.filter(m=>(!s.only||m.likely)&&(!s.person||m.people.some(p=>p.address===s.person)))
 async function askSum(){
  const s=askState
- const rows=s.data.hits.filter(m=>!s.only||m.likely).slice(s.offset,s.offset+8)
+ const rows=askRows(s).slice(s.offset,s.offset+8)
  if(!rows.length||s.busy)return
  s.busy=true;s.answer='';s.error='';askDraw(s)
  try{
-  s.answer=await api('askSummary',{account:s.account,question:s.question,ids:rows.map(m=>m.id),excerpts:rows.map(m=>m.excerpt),related:Object.fromEntries(rows.map(m=>[m.id,m.related]))})
+  s.answer=await api('askSummary',{account:s.account,question:s.question,ids:rows.map(m=>m.id),excerpts:rows.map(m=>m.excerpt),related:Object.fromEntries(rows.map(m=>[m.id,m.related])),near:!!s.near})
  }catch(e){s.error=e.message}
  finally{s.busy=false;askDraw(s)}
 }
@@ -2356,8 +2366,8 @@ function askPage(k){
  const old=askState
  const s=askState={...old,busy:false,error:'',answer:'',offset:0}
  if(k==='askNext'||k==='askPrev')s.offset=old.offset+(k==='askNext'?8:-8)
- else s.only=k==='askLikely'
- s.found=new Set(s.data.hits.filter(m=>(!s.only||m.likely)&&(!s.person||m.people.some(p=>p.address===s.person))).map(m=>m.id))
+ else{s.only=k==='askLikely';s.near=k==='askNear'}
+ s.found=new Set(askRows(s).map(m=>m.id))
  askDraw(s)
  if(!s.data.contact&&askModel())askSum()
 }
@@ -2369,8 +2379,20 @@ async function askOpen(id){
 
 
 function aiSettings(){
- settingsPage('Local AI',`<p class="tip">Use a downloaded Ollama model to review follow-ups in either list. Suggestions require your approval. Optional. Leave the model empty to keep AI off. Folio uses Ollama on demand. Eco frees memory after each response and can slow the next request. Ask mail uses your question and up to eight matches and excerpts of linked replies per summary. Summaries and reply drafts use the open conversation, and Polish uses your draft. Attachments are excluded. Choose a locally hosted model.</p>${textField('Model','model',options.model||'','e.g. qwen3.5:9b')}<label>Memory use<select id="aiMemory"><option value="short">Standard · release after 30 seconds</option><option value="eco" ${options.aiMemory==='eco'?'selected':''}>Eco · release immediately</option><option value="warm" ${options.aiMemory==='warm'?'selected':''}>Keep ready for 5 minutes</option></select></label>${checkField('Check new mail in the background and suggest follow-ups','autoReview',options.autoReview===true)}<p class="tip">Folio checks Inbox and Sent mail from the last seven days, one message at a time, while it is open or in the tray. Newsletters are skipped. This uses your computer’s processor or graphics card. Suggestions wait for your approval.</p><div class="flex formend">${grow}${button('Turn off','aioff')}${button('Save','aimodel',true)}</div>`)
+ settingsPage('Local AI',`<p class="tip">Use a downloaded Ollama model to review follow-ups in either list. Suggestions require your approval. Optional. Leave the model empty to keep AI off. Folio uses Ollama on demand. Eco frees memory after each response and can slow the next request. Ask mail sends your question, up to eight matches and excerpts of linked replies per answer. Summaries and reply drafts use the open conversation, and Polish uses your draft. Attachments are excluded. Choose a locally hosted model.</p>${textField('Model','model',options.model||'','e.g. qwen3.5:9b')}<label>Memory use<select id="aiMemory"><option value="short">Standard · release after 30 seconds</option><option value="eco" ${options.aiMemory==='eco'?'selected':''}>Eco · release immediately</option><option value="warm" ${options.aiMemory==='warm'?'selected':''}>Keep ready for 5 minutes</option></select></label>${checkField('Check new mail in the background and suggest follow-ups','autoReview',options.autoReview===true)}<p class="tip">Folio checks Inbox and Sent mail from the last seven days, one message at a time, while it is open or in the tray. Newsletters are skipped. This uses your computer’s processor or graphics card. Suggestions wait for your approval.</p>${checkField('Search by meaning in Ask mail','meaning',options.meaning===true)}<p class="tip">Find an email when you do not remember its words or who sent it, in Italian and English. This needs a second, small Ollama model (embeddinggemma, about 620 MB). Folio then reads your downloaded mail once in the background, on this computer.</p><div class="flex"><span id="meaningState" class="meta" role="status"></span>${grow}<span id="meaningPull"></span></div><div class="flex formend">${grow}${button('Turn off','aioff')}${button('Save','aimodel',true)}</div>`)
+ refreshMeaning().catch(failure)
 }
+let meaningInfo={state:'off',done:0,total:0,pull:{}}
+async function refreshMeaning(data={}){
+ meaningInfo=await api('meaning',data)
+ const out=$('#meaningState'),{state,done,total,error,pull,enabled}=meaningInfo
+ if(!out)return
+ out.textContent=pull.running?'Downloading the search model · '+pull.percent+'%':pull.error||(!enabled?(pull.percent===100?'The search model is ready.':''):state==='error'?error:done<total?(state==='waiting'?'Paused · ':'Reading your mail · ')+done.toLocaleString()+' of '+total.toLocaleString():total?'Ready · '+total.toLocaleString()+' emails':'Starting…')
+ $('#meaningPull').innerHTML=pull.running||enabled&&state!=='error'?'':button('Download search model','meaningPull')
+ clearTimeout(meaningTimer)
+ meaningTimer=setTimeout(()=>{if($('#meaningState'))refreshMeaning().catch(()=>{})},2000)
+}
+let meaningTimer
 async function assistantTask(k,m,el){
  if(k==='summary'&&brief){brief=false;reader();return}
  if(!options.model){if(activeDraft)throw Error('Choose an Ollama model in Settings → Local AI first.');aiSettings();return}
@@ -2548,7 +2570,7 @@ function handleLive(k,v,el,m){
   break
  }
  case 'askOpen':run(askOpen(+v));break
- case 'askLikely':case 'askAll':case 'askPrev':case 'askNext':askPage(k);break
+ case 'askLikely':case 'askNear':case 'askAll':case 'askPrev':case 'askNext':askPage(k);break
  case 'askExpand':run(askRun(true));break
  case 'askSum':run(askSum());break
  case 'folders':folderDialog(+v);break
@@ -2648,8 +2670,9 @@ function handleLive(k,v,el,m){
  case 'close':if(activeDraft)run(saveDraft(k));else close();break
  case 'remove':activeDraft.files.splice(+v,1);chips();markDirty();break
  case 'ai':aiSettings();break
- case 'aioff':options.model='';persist();settings();toast('Local AI off');break
- case 'aimodel':options.aiMemory=$('#aiMemory').value;options.model=$('#model').value.trim();options.autoReview=$('#autoReview').checked;persist();settings();run(pending.then(()=>refreshAssist()));break
+ case 'meaningPull':run(refreshMeaning({pull:true}));break
+ case 'aioff':options.model='';options.meaning=false;persist();settings();toast('Local AI off');break
+ case 'aimodel':options.aiMemory=$('#aiMemory').value;options.model=$('#model').value.trim();options.autoReview=$('#autoReview').checked;options.meaning=$('#meaning').checked;persist();settings();run(pending.then(()=>Promise.all([refreshAssist(),refreshMeaning({retry:true})])));break
  case 'autoReviewOn':options.autoReview=true;persist();render();toast('AI will check new mail and suggest follow-ups');run(pending.then(()=>refreshAssist({retry:true})));break
  case 'assistRetry':assist={...assist,state:'waiting',error:''};render();run(refreshAssist({retry:true}));break
  case 'suggestions':suggestions();break

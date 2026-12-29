@@ -91,6 +91,11 @@ def handle(store,op,p):
     if op=='file':
         n,content=store.attachment(int(p['id']),int(p['index']))
         return dict(name=n,data=encoded(content))
+    if op=='meaning':
+        import meaning
+        if p.get('pull') is True: meaning.pull(store)
+        if p.get('retry') is True: store.meaning_retry=True
+        return meaning.info(store)
     if op=='write':
         import writing
         return writing.write(store,p)
@@ -189,6 +194,8 @@ def run(*, test_profile=False, desktop_mode=False, tray=False):
         srv=create(data, test_profile=test_profile)
         import assistant
         threading.Thread(target=assistant.loop,args=(srv.store,srv.stop),daemon=True,name='Follow-up suggestions').start()
+        import meaning
+        threading.Thread(target=meaning.loop,args=(srv.store,srv.stop),daemon=True,name='Search by meaning').start()
         backup_check=time.monotonic()-3580
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         url='http://'+srv.addr+'/#'+srv.key

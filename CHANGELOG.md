@@ -2,6 +2,9 @@
 
 ## Folio 0.18.5 · 29 December 2026
 
+- Search by meaning in Ask mail, in Italian and English. Describe what an email said, without its words or its
+  sender, and see the best matches first. AI can then answer who wrote it and when. Turn it on in Settings >
+  Local AI. It needs a second, small Ollama model and reads your downloaded mail once in the background.
 - Draft reply asks what you want to say, for example "Yes, but only from Tuesday". It is optional. AI now also
   knows who you are, who wrote each message and when, and answers in the language of the email.
 - AI marks facts that only you know with [?]. Folio warns you if one is still there when you send.

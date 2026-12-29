@@ -37,7 +37,7 @@ FILES = (
     "docs/inbox.png", "app/index.html", "app/ui.js", "app/folio.py",
     "app/askmail.py", "app/engine.py", "app/fast.py", "app/mail_sync.py",
     "app/people_search.py", "app/recovery.py", "app/services.py", "app/smart.py",
-    "app/transfer.py", "app/watcher.py", "app/writing.py",
+    "app/transfer.py", "app/watcher.py", "app/writing.py", "app/meaning.py",
 )
 
 
