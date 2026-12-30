@@ -219,7 +219,7 @@ async function test(line){
  act('view:Flagged');assert(sel('.entry'))
  act('reply');assert.equal(sel('#to').value,'person@example.test');act('close')
  act('view:Inbox');act('snooze');act('wake:hour');act('view:Snoozed');assert(sel('.notice'))
- act('mode:1');await waitFor(()=>sel('.calendar'));act('calendar');await waitFor(()=>sel('#calName'));act('close');act('mode:2');assert(sel('.contact'));act('mode:0')
+ act('mode:1');await waitFor(()=>sel('#calGrid'));act('calendar');await waitFor(()=>sel('#calName'));act('close');act('mode:2');assert(sel('.contact'));act('mode:0')
  await t.drain()
  const snap=await post({opName:'state'})
  assert(snap.messages.some(m=>m.folder==='Snoozed'))

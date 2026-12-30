@@ -1,4 +1,4 @@
-Folio 0.18.7 · Windows x64 · 29 December 2026
+Folio 0.18.8 · Windows x64 · 29 December 2026
 
 First launch
 
@@ -33,8 +33,10 @@ Outlook.com mail cannot be added, because Microsoft requires its own sign-in.
 In Settings > Calendars, add a Google or Microsoft calendar with its private
 link. These are read-only and can appear with a delay set by the provider.
 iCloud calendars and those of your mail provider also accept changes. Click
-a day or New event. Folio cannot move repeating events or change events
-with guests.
+a day or New event. To invite people, enter their addresses under Guests.
+They get an email when you save, move or delete the event. Only the organiser
+can change an event with guests. Folio cannot move repeating events, or
+change repeating events that have guests.
 Anyone who has a private link can read that calendar. To cancel it, reset the link
 in Google Calendar or stop publishing it in Outlook.
 

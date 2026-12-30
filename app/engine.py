@@ -164,6 +164,7 @@ class Store:
         self.path=path
         self.keys={}
         self.feeds={}
+        self.organisers={}
         self.update_lock=threading.Lock()
         self.progress=Progress()
         self.sync_queue={}

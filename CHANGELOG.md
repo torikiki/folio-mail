@@ -1,5 +1,12 @@
 # Changelog
 
+## Folio 0.18.8 · 30 December 2026
+
+- Invite guests to calendar events. Guests get an email when you save, move or delete the event. Calendar servers
+  that send invitations themselves do so. For the others, Folio sends the email from the account of the calendar.
+- Scroll the calendar with the mouse wheel. It is one continuous list of weeks, and busy days grow to show everything.
+- Cancelled events are marked as cancelled.
+
 ## Folio 0.18.7 · 29 December 2026
 
 - Update Folio from Settings. Choose Update, and Folio downloads the new version from GitHub, checks it, makes a
