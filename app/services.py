@@ -30,7 +30,8 @@ def expand(source,start,end,zone=None,lenient=False):
             if ends.time()==time_of_day.min: last-=day
         else: last=ends-day
         last=max(first,last)
-        info=dict(title=str(event.get('summary','Event'))[:300],place=str(event.get('location',''))[:300])
+        gone='Cancelled: ' if str(event.get('status','')).upper()=='CANCELLED' else ''
+        info=dict(title=(gone+str(event.get('summary','Event')))[:300],place=str(event.get('location',''))[:300])
         if last>first: info.update(first=first.isoformat(),last=last.isoformat())
         current=max(first,start)
         while current<=last and current<end:
@@ -336,6 +337,8 @@ def calendar_locked(store,p):
     elif op=='clear': store.set('ical','')
     data=[]
     warnings=[]
+    notice=''
+    if op in ('refresh','delete','add'):store.organisers.clear()
     servers=[]
     linked_calendars(store,cals,'force' if op=='refresh' else op=='auto',warnings,p,servers)
     if op in ('eventRead','eventSave','eventDelete'):
@@ -343,10 +346,12 @@ def calendar_locked(store,p):
         c=cals.get(key)
         check(c and c.get('kind')!='link','This calendar is no longer connected.')
         pw=cal_password(store,key,c)
-        if op=='eventRead':return events.details(c,pw,p['href'])
-        (events.save if op=='eventSave' else events.remove)(c,pw,p)
+        if op=='eventRead':return events.details(store,key,c,pw,p['href'])
+        notice=(events.save if op=='eventSave' else events.remove)(store,key,c,pw,p)
         # Other months of this calendar are read again when they are opened.
         with store.db() as db:db.execute('delete from config where k like ?',('updated:cal:'+key+':%',))
+    if op=='refresh':
+        with store.db() as db:db.execute("delete from config where k like 'updated:cal:%'")
     for k,c in cals.items():
         rec=f'cal:{k}:{y}-{m}'
         if op=='refresh' or (op=='approve' and c.get('linked')==key) or (op in ('eventSave','eventDelete') and k==key) or (op=='auto' and time.time()-store.get('updated:'+rec,0)>=285):
@@ -362,7 +367,7 @@ def calendar_locked(store,p):
     if source:
         try: data.extend({**r,'calendar':'Imported'} for r in expand(source,*dates(y,m)))
         except Exception: warnings.append('Could not read the imported calendar.')
-    return dict(events=data,servers=servers,calendars=[dict(id=k,name=c['name'],user=c['user'],url=c['url'].split('?',1)[0] if c.get('linked') else c['url'],linked=c.get('linked'),link=c.get('kind')=='link',writable=c.get('kind')!='link' and not c.get('readonly'),locked=c.get('locked',not(c.get('secret') or k in store.keys))) for k,c in cals.items()],imported=bool(source),warnings=warnings)
+    return dict(events=data,notice=notice,servers=servers,calendars=[dict(id=k,name=c['name'],user=c['user'],url=c['url'].split('?',1)[0] if c.get('linked') else c['url'],linked=c.get('linked'),link=c.get('kind')=='link',writable=c.get('kind')!='link' and not c.get('readonly'),locked=c.get('locked',not(c.get('secret') or k in store.keys))) for k,c in cals.items()],imported=bool(source),warnings=warnings)
 
 def chat(model,system,text,answer,memory=None,form=None):
     """Ask local Ollama once. Return the text and whether it stopped before the end."""

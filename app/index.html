@@ -148,9 +148,10 @@ body.mini{--nav:56px!important}.mini .brand{font-size:0;gap:0;padding:0;justify-
 .primary:hover,.modal button.primary:hover,.respond :is([data-act="reply"],[data-act="edit"]):hover{background:var(--action-hover);color:var(--on-action)}
 #toast{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);padding:12px 16px;z-index:30;color:var(--ink);max-width:90vw}
 .empty{padding:48px 16px;color:var(--dim);text-align:center}.empty .i{margin:0 auto 12px;width:24px;height:24px}
-.calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));height:calc(100% - 52px);grid-template-rows:32px repeat(5,minmax(80px,1fr))}
-.cell{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px;overflow:auto;font-size:var(--meta)}.cell.today{background:var(--active);color:var(--a)}
-.event{border-left:2px solid var(--a);border-radius:3px;background:var(--active);color:var(--a);padding:4px 8px;margin-top:8px;overflow-wrap:anywhere}
+#extra:has(#calGrid){overflow:hidden}#calGrid{height:calc(100% - 84px);overflow-y:scroll;position:relative;outline:none}.weekdays{height:32px;overflow-y:scroll;scrollbar-color:transparent transparent}
+.calWeek,.weekdays{align-items:stretch;gap:0;display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.calWeek{min-height:max(80px,16.6667%)}
+.cell{border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:8px;overflow:hidden;font-size:var(--meta)}.cell.odd{background:color-mix(in srgb,var(--ink) 3%,transparent)}.cell.today{background:var(--active);color:var(--a)}
+.event{border-left:2px solid var(--a);border-radius:3px;background:var(--active);color:var(--a);padding:4px 8px;margin-top:4px;overflow-wrap:anywhere}#calGrid .event{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;width:100%;text-align:left;padding-bottom:0;border-bottom:4px solid transparent}
 .contact{width:100%;padding:12px 16px;justify-content:flex-start;text-align:left;border-bottom:1px solid var(--line);border-radius:0;gap:16px}
 .contact .meta{width:30%;text-align:left}.contact b{display:block}.contact .grow{white-space:normal;overflow-wrap:anywhere}
 

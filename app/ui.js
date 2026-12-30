@@ -835,22 +835,64 @@ function settings(){
  <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
  <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><div class="flex"><strong>Folio 0.18.7</strong>${grow}${button('Update','update')}</div><p class="meta">Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><div class="flex"><strong>Folio 0.18.8</strong>${grow}${button('Update','update')}</div><p class="meta">Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
 }
 
 function extra(){
- if(mode===1)loadEvents('auto').catch(failure)
  const el=$('#extra')
  if(mode===2){
  el.innerHTML='<div class="panehead"><h2>Contacts</h2></div>'+team.map(([n,a,c,co,ic],p)=>ic||!a||splitAddresses(a).length>1?'':`<button class="contact" data-act="person:${p}">${avatar(p)}<div class="grow"><b>${esc(n)}</b>${esc(a)}</div><span class="meta">${esc(co)}</span>${icon('ChevronRight')}</button>`).join('')
  return
  }
- const start=(new Date(year,month,1).getDay()+6)%7,days=new Date(year,month+1,0).getDate(),weeks=Math.ceil((days+start)/7)
- const events={}
- el.innerHTML=`<div class="panehead"><h2>${new Date(year,month).toLocaleDateString('en-GB',{month:'long',year:'numeric'})}</h2>${grow}<button class="secondary" data-act="calendar" id="reviewServer" style="display:none">Review server</button><button class="secondary" data-act="newEvent" id="newEvent" style="display:none">${icon('Plus')}New event</button><button class="secondary" data-act="today">Today</button>${btn("RefreshCw","Refresh calendars","calrefresh")}${btn("Settings","Calendars","calendar")}${btn('ChevronLeft','Previous month','month:-1')}${btn('ChevronRight','Next month','month:1')}</div><div class="calendar" style="grid-template-rows:32px repeat(${weeks},minmax(80px,1fr))">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<div class="cell meta">'+d+'</div>').join('')}${Array.from({length:7*weeks},(_,i)=>{let d=i-start+1,k=year+'-'+month+'-'+d;return '<div data-day="'+d+'" '+(d>=1&&d<=days?'data-new="'+d+'" ':'')+'class="cell '+(k===localKey(new Date())?'today':'')+'">'+(d>=1&&d<=days?d:'')+(events[k]?'<div class="event">'+events[k]+'</div>':'')+'</div>'}).join('')}</div>`
+ if(!$('#calGrid')||$('#calGrid').dataset.today!==isoDay())calendarGrid()
+ calMonths.forEach((_,k)=>drawMonth(k))
+}
+// The calendar is one long list of weeks. More weeks are added near either end.
+const weekSpan=60,isoDate=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')
+const monday=(y,m,d)=>new Date(y,m,d-(new Date(y,m,d).getDay()+6)%7)
+const monthTitle=()=>new Date(year,month).toLocaleDateString('en-GB',{month:'long',year:'numeric'})
+function calendarGrid(first=monday(year,month,1),offset=0){
+ const today=isoDay(),weeks=[]
+ for(let w=-weekSpan;w<=weekSpan;w++){
+  let cells=''
+  for(let n=0;n<7;n++){
+   const d=new Date(first.getFullYear(),first.getMonth(),first.getDate()+7*w+n),k=isoDate(d)
+   cells+=`<div data-day="${k}" class="cell${k===today?' today':''}${d.getMonth()%2?' odd':''}"><span>${d.getDate()===1?d.toLocaleDateString('en-GB',{day:'numeric',month:'short'}):d.getDate()}</span></div>`
+  }
+  weeks.push('<div class="calWeek">'+cells+'</div>')
+ }
+ $('#extra').innerHTML=`<div class="panehead"><h2 id="calTitle">${monthTitle()}</h2>${grow}<button class="secondary" data-act="calendar" id="reviewServer" style="display:none">Review server</button><button class="secondary" data-act="newEvent" id="newEvent" style="display:none">${icon('Plus')}New event</button><button class="secondary" data-act="today">Today</button>${btn("RefreshCw","Refresh calendars","calrefresh")}${btn("Settings","Calendars","calendar")}${btn('ChevronLeft','Previous month','month:-1')}${btn('ChevronRight','Next month','month:1')}</div>
+ <div class="weekdays">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(d=>'<div class="cell meta">'+d+'</div>').join('')}</div><div id="calGrid" tabindex="0" aria-label="Calendar" data-today="${today}">${weeks.join('')}</div>`
+ const grid=$('#calGrid')
+ grid.scrollTop=grid.children[weekSpan].offsetTop+offset
+ grid.onscroll=calendarScrolled
+ calendarButtons()
+}
+let calTimer
+function calendarScrolled(){
+ const grid=$('#calGrid'),rows=[...grid.children],middle=grid.scrollTop+grid.clientHeight/2
+ const row=rows.findLast(r=>r.offsetTop<=middle)||rows[0],[y,m]=row.lastElementChild.dataset.day.split('-')
+ if(+y!==year||+m!==month+1){year=+y;month=m-1;$('#calTitle').textContent=monthTitle()}
+ clearTimeout(calTimer)
+ calTimer=setTimeout(()=>{
+  if(mode!==1||!grid.isConnected)return
+  const top=rows.findLast(r=>r.offsetTop<=grid.scrollTop)||rows[0],n=rows.indexOf(top)
+  if(n<10||n>rows.length-20){
+   const [a,b,c]=top.firstElementChild.dataset.day.split('-'),offset=grid.scrollTop-top.offsetTop,focused=document.activeElement===grid
+   calendarGrid(new Date(+a,b-1,+c),offset);calMonths.forEach((_,k)=>drawMonth(k))
+   if(focused)$('#calGrid').focus({preventScroll:true})
+  }
+  loadEvents('scroll').catch(failure)
+ },120)
+}
+function showMonth(y,m){
+ const d=new Date(y,m,1);year=d.getFullYear();month=d.getMonth()
+ const grid=$('#calGrid'),row=grid?.querySelector('[data-day="'+isoDate(d)+'"]')?.parentElement
+ if(row){grid.scrollTop=row.offsetTop;$('#calTitle').textContent=monthTitle();loadEvents('scroll').catch(failure)}
+ else{calendarGrid();calMonths.forEach((_,k)=>drawMonth(k));loadEvents('scroll').catch(failure)}
 }
 function action(a,el){
  const [k,...rest]=a.split(':'),v=rest.join(':'),m=current(),i=visible.indexOf(m)
@@ -878,9 +920,9 @@ function action(a,el){
  case 'bulkLabel':applyBulk('tag',el,v);break
  case 'bulkMenu':if(picked.size>1)pop(el,bulkOptions(),picked.size+' selected');break
  case 'clearRange':clearRange();render();break
- case 'mode':clearRange();mode=+v;document.body.classList.remove('focus');root.classList.remove('reading');query.value='';render();break
- case 'month':{const d=new Date(year,month+(+v),1);year=d.getFullYear();month=d.getMonth();extra();break}
- case 'today':year=new Date().getFullYear();month=new Date().getMonth();extra();break
+ case 'mode':clearRange();mode=+v;document.body.classList.remove('focus');root.classList.remove('reading');query.value='';render();if(mode===1)loadEvents('auto').catch(failure);break
+ case 'month':showMonth(year,month+(+v));break
+ case 'today':showMonth(new Date().getFullYear(),new Date().getMonth());break
 
  case 'view':change(v);if(v===TODAY)loadToday().catch(failure);if(innerWidth<581)document.body.classList.add('mini');break
  case 'bundle':{
@@ -2601,38 +2643,72 @@ async function polish(){
 }
 let calData={calendars:[],events:[]}
 const calReq=(op,args={})=>api('calendar',{year,month:month+1,op,...args})
+// Events by month. A month is read again after five minutes, or sooner after a change.
+const calMonths=new Map()
+let calWarning=''
+function monthsInView(){
+ const grid=$('#calGrid'),now=year+'-'+month,found=new Set([now])
+ if(grid?.clientHeight)for(const r of grid.children)if(r.offsetTop+r.offsetHeight>grid.scrollTop&&r.offsetTop<grid.scrollTop+grid.clientHeight){
+  for(const c of [r.firstElementChild,r.lastElementChild]){const [y,m]=c.dataset.day.split('-');found.add(y+'-'+(m-1))}
+ }
+ return [...found]
+}
 async function loadEvents(refresh){
  const seq=++calendarSeq
- const data=await calReq(refresh==='auto'?'auto':refresh?'refresh':'list')
- if(seq!==calendarSeq||mode!==1)return
- calData=data
- document.querySelectorAll('.event').forEach(x=>x.remove())
- data.events.forEach((e,i)=>{
+ if(refresh!=='scroll')calMonths.forEach(x=>x.at=0)
+ for(const [n,k] of monthsInView().entries()){
+  const [y,m]=k.split('-').map(Number)
+  if(refresh==='scroll'&&Date.now()-(calMonths.get(k)?.at??0)<285000)continue
+  // Show the saved events first. The server can take a moment.
+  for(const op of refresh===true&&!n?['refresh']:calMonths.has(k)?['auto']:['list','auto']){
+   const data=await api('calendar',{year:y,month:m+1,op})
+   if(mode!==1)return
+   if((calMonths.get(k)?.seq??0)<=seq){
+    data.events.sort((a,b)=>a.date.localeCompare(b.date)||a.time.localeCompare(b.time))
+    calMonths.set(k,{events:data.events,seq,at:op==='list'?0:Date.now()})
+    drawMonth(k)
+   }
+   if(seq!==calendarSeq)return
+   calData=data;calendarButtons()
+   const warning=data.warnings[0]||(data.servers.some(s=>s.status==='pending')?'Review the calendar server to continue setup.':'')
+   if(warning&&(warning!==calWarning||op==='refresh'))toast(warning)
+   else if(op==='refresh')toast('Calendar refreshed')
+   calWarning=warning
+  }
+ }
+}
+function drawMonth(k){
+ const [y,m]=k.split('-').map(Number),grid=$('#calGrid'),name=y+'-'+String(m+1).padStart(2,'0')
+ if(!grid)return
+ grid.querySelectorAll('[data-day^="'+name+'"] .event').forEach(x=>x.remove())
+ calMonths.get(k).events.forEach((e,i)=>{
   if(acct&&e.linked&&acct!==e.linked)return
-  const cell=$('[data-day="'+Number(e.date.slice(-2))+'"]')
+  const cell=grid.querySelector('[data-day="'+e.date+'"]')
   if(!cell)return
   const tag=document.createElement('button');tag.className='event';const hue=accountColor(e.linked??e.sourceId??e.calendar)
   tag.style.borderLeft='4px solid '+hue
   tag.style.background=hue+'24'
   tag.style.color='var(--ink)'
   tag.textContent=[e.time,e.title,accounts[e.linked]||e.calendar].filter(Boolean).join(' · ')
-  tag.title=tag.textContent;tag.dataset.act='event:'+i;cell.append(tag)
+  tag.title=tag.textContent;tag.dataset.act='event:'+k+':'+i;cell.append(tag)
  })
- const open=editable()
- if($('#newEvent'))$('#newEvent').style.display=open.length?'':'none'
- document.querySelectorAll('[data-new]').forEach(x=>{if(open.length){x.dataset.act='newEvent:'+x.dataset.new;x.title='New event'}else{delete x.dataset.act;x.title=''}})
- const needsReview=data.servers.some(s=>s.status==='pending')
- if($('#reviewServer'))$('#reviewServer').style.display=needsReview?'':'none'
- if(data.warnings.length)toast(data.warnings[0])
- else if(needsReview)toast('Review the calendar server to continue setup.')
- else if(refresh===true)toast('Calendar refreshed')
+}
+function calendarButtons(){
+ const open=editable().length>0
+ if($('#newEvent'))$('#newEvent').style.display=open?'':'none'
+ document.querySelectorAll('#calGrid [data-day]').forEach(x=>{if(open){x.dataset.act='newEvent:'+x.dataset.day;x.title='New event'}else{delete x.dataset.act;x.removeAttribute('title')}})
+ if($('#reviewServer'))$('#reviewServer').style.display=calData.servers?.some(s=>s.status==='pending')?'':'none'
 }
 // Calendars that take changes: iCloud and mail providers. Private links and imported files are read-only.
 const editable=()=>calData.calendars.filter(c=>c.writable&&!c.locked&&(!acct||!c.linked||c.linked===acct))
 const showDay=d=>new Date(d+'T00:00').toLocaleDateString('en-GB',{weekday:'short',day:'numeric',month:'short',year:'numeric'})
 let openEvent=null
-async function showEvent(i){
- const e=calData.events[i],c=calData.calendars.find(c=>c.id===e.sourceId)
+const guestName=g=>g.name?(/[",<>@]/.test(g.name)?'"'+g.name.replace(/["\\]/g,'')+'"':g.name)+' <'+g.address+'>':g.address
+const guestAnswer={ACCEPTED:'accepted',DECLINED:'declined',TENTATIVE:'maybe'}
+async function showEvent(id){
+ const [k,i]=id.split(':'),e=calMonths.get(k)?.events[i]
+ if(!e)return
+ const c=calData.calendars.find(c=>c.id===e.sourceId)
  openEvent=null
  const when=e.first?showDay(e.first)+' – '+showDay(e.last)+(e.time?' · starts '+e.time:''):showDay(e.date)+(e.time?' · '+e.time:'')
  const draw=(note,buttons='')=>modal(e.title,`<p id="eventWhen">${esc(when)}</p>${e.place?'<p>'+esc(e.place)+'</p>':''}<p class="meta">${esc([accounts[e.linked],e.calendar].filter(Boolean).join(' · '))}</p>${note}<div id="feedback" role="status"></div>${buttons}`)
@@ -2645,16 +2721,19 @@ async function showEvent(i){
  if(page!==shade.firstElementChild)return
  openEvent={...full,id:c.id,calendar:c.name}
  const until=full.allDay||full.repeats||e.first||full.end===full.start?'':'–'+full.end.slice(11)
- draw((full.notes?'<p class="eventNotes">'+esc(full.notes)+'</p>':'')+(full.guests?'<p class="tip">This event has guests. Change it in your calendar app, so that they are told.</p>':full.repeats?'<p class="tip">This event repeats. You can change its text here for all dates, or delete the whole series.</p>':''),
-  full.guests?'':`<div class="flex formend">${button(full.repeats?'Delete series':'Delete','deleteEvent')}${grow}${button('Edit','editEvent',true)}</div>`)
+ const group=full.guests.length>0,series=group&&full.repeats
+ const people=!group?'':`<p class="eventGuests"><strong>Guests</strong> · ${full.guests.map(g=>esc(g.name||g.address)+(full.sends==='server'||!full.mine?' <span class="meta">'+(guestAnswer[g.answer]||'no answer yet')+'</span>':'')).join(', ')}</p>`
+ const stop=!full.mine?'Organised by '+full.organiser+'. Answer or remove this event in your calendar app.':series?'Folio cannot change a repeating event that has guests. Use your calendar app.':group&&!full.sends?'Folio cannot tell the guests about changes, because this calendar has no account for sending. Use your calendar app.':''
+ draw((full.notes?'<p class="eventNotes">'+esc(full.notes)+'</p>':'')+people+(stop?'<p class="tip">'+esc(stop)+'</p>':full.repeats?'<p class="tip">This event repeats. You can change its text here for all dates, or delete the whole series.</p>':group&&full.sends==='mail'?'<p class="tip">Guests answer by email.</p>':''),
+  stop?'':`<div class="flex formend">${button(full.repeats?'Delete series':'Delete','deleteEvent')}${grow}${button('Edit','editEvent',true)}</div>`)
  $('#eventWhen').textContent=when+until
 }
 function eventForm(day,e=null){
  const pad=n=>String(n).padStart(2,'0'),now=new Date()
  if(!e){
   const same=now.getFullYear()===year&&now.getMonth()===month
-  const d=year+'-'+pad(month+1)+'-'+pad(+day||(same?now.getDate():1)),h=Math.min(22,(!day||+day===now.getDate())&&same?now.getHours()+1:9)
-  e={title:'',place:'',notes:'',allDay:false,start:d+'T'+pad(h)+':00',end:d+'T'+pad(h+1)+':00',key:crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')}
+  const d=day||(same?isoDay():year+'-'+pad(month+1)+'-01'),h=d===isoDay()?Math.min(22,now.getHours()+1):9
+  e={title:'',place:'',notes:'',guests:[],allDay:false,start:d+'T'+pad(h)+':00',end:d+'T'+pad(h+1)+':00',key:crypto.randomUUID?.()||Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')}
  }
  openEvent=e
  const list=editable()
@@ -2663,11 +2742,23 @@ function eventForm(day,e=null){
  <div class="split eventTime"><label><span>Starts</span><input id="evDay" type="date" value="${e.start.slice(0,10)}"></label><input id="evTime" type="time" aria-label="Start time" value="${e.start.slice(11)||'09:00'}"></div>
  <div class="split eventTime"><label><span>Ends</span><input id="evLast" type="date" value="${e.end.slice(0,10)}"></label><input id="evUntil" type="time" aria-label="End time" value="${e.end.slice(11)||'10:00'}"></div>`}
  ${textField('Place','evPlace',e.place,'','text','maxlength="300"')}
+ ${e.repeats?'':textField('Guests','evGuests',e.guests.map(guestName).join(', '),'Email addresses separated by commas','text','list="guestList"')+'<datalist id="guestList"></datalist><p class="tip" id="guestNote" hidden></p>'}
  <label><span>Notes</span><textarea id="evNotes" rows="4">${esc(e.notes)}</textarea></label>
  ${e.href?'<p class="meta">'+esc(e.calendar)+'</p>':`<label><span>Calendar</span><select id="evCal">${list.map(c=>`<option value="${esc(c.id)}">${esc([c.name,accounts[c.linked]].filter(Boolean).join(' · '))}</option>`).join('')}</select></label>`}
  <div id="feedback" role="status"></div><div class="flex formend">${grow}${button('Cancel','close')}${button('Save','saveEvent',true)}</div>`)
  $('#evTitle').focus()
  if(e.repeats)return
+ // Suggest contacts for the last address that is being typed.
+ const guests=$('#evGuests'),known=[...new Map(team.filter(([,a])=>a&&splitAddresses(a).length===1).map(([n,a])=>[bareAddress(a),n])).entries()]
+ guests.oninput=()=>{
+  const text=guests.value,cut=text.lastIndexOf(',')+1,before=text.slice(0,cut)+(cut?' ':''),typed=text.slice(cut).trim().toLowerCase()
+  $('#guestList').innerHTML=typed?known.filter(([a,n])=>(n+' '+a).toLowerCase().includes(typed)).slice(0,20).map(([a,n])=>'<option value="'+esc(before+a)+'">'+esc(n)+'</option>').join(''):''
+  const any=text.trim()||e.guests.length
+  $('#guestNote').hidden=!any
+  $('#guestNote').textContent=e.guests.length?'Guests get an email about the change when you save.':'Guests get an invitation by email when you save.'
+  $('[data-act=saveEvent]').textContent=!any?'Save':e.guests.length?'Save and tell guests':'Save and invite'
+ }
+ guests.oninput()
  const times=()=>{for(const id of ['evTime','evUntil'])$('#'+id).hidden=$('#evAll').checked}
  $('#evAll').onchange=times;times()
  // Moving the start keeps the length.
@@ -2683,21 +2774,22 @@ async function saveEvent(el){
  const e=openEvent,whole=e.repeats?e.allDay:$('#evAll').checked
  const at=(d,t)=>$('#'+d).value+(whole?'':'T'+$('#'+t).value)
  const p={title:$('#evTitle').value,place:$('#evPlace').value,notes:$('#evNotes').value,allDay:whole,
-  start:e.repeats?e.start:at('evDay','evTime'),end:e.repeats?e.end:at('evLast','evUntil')}
+  ...(e.repeats?{}:{guests:$('#evGuests').value}),start:e.repeats?e.start:at('evDay','evTime'),end:e.repeats?e.end:at('evLast','evUntil')}
  if(!p.title.trim())throw Error('Enter a title.')
  await changeEvent(el,'eventSave',e.href?{...p,id:e.id,href:e.href,mark:e.mark}:{...p,id:$('#evCal').value,key:e.key},'Event saved')
 }
 async function deleteEvent(el){
  const e=openEvent
- if(!await ask(e.repeats?'Delete all dates of “'+e.title+'” from '+e.calendar+' and your other devices?':'Delete “'+e.title+'” from '+e.calendar+' and your other devices?','Delete')||e!==openEvent)return
+ if(!await ask(e.repeats?'Delete all dates of “'+e.title+'” from '+e.calendar+' and your other devices?':'Delete “'+e.title+'” from '+e.calendar+' and your other devices?'+(e.guests.length?' Guests get a cancellation by email.':''),'Delete')||e!==openEvent)return
  await changeEvent(el,'eventDelete',{id:e.id,href:e.href,mark:e.mark},'Event deleted')
 }
 async function changeEvent(el,op,p,done){
  el.disabled=true;const out=$('#feedback');out.className='tip';out.textContent='Saving to the calendar…'
  try{
-  await calReq(op,p)
+  const saved=await calReq(op,p)
   if(el.isConnected)close()
-  toast(done)
+  if(saved.notice)modal(done,'<p>'+esc(saved.notice)+'</p><p class="tip">The change is saved in your calendar. '+(op==='eventSave'?'To try again, open the event, choose Edit and save it.':'Tell the guests yourself if needed.')+'</p><div class="flex formend">'+grow+button('Done','close',true)+'</div>')
+  else toast(done)
   if(mode===1)await loadEvents(false)
   loadToday().catch(()=>{})
  }finally{el.disabled=false}
@@ -2908,7 +3000,7 @@ function handleLive(k,v,el,m){
  case 'calrefresh':run(loadEvents(true));break
  case 'addcal':el.disabled=true;run(calReq('add',{name:$('#calName').value,url:$('#url').value,user:$('#calUser').value,password:$('#calPass').value,remember:!!$('#calRemember')?.checked}).then(()=>{close();action('mode:1')}).finally(()=>el.disabled=false));break
  case 'uncal':run(ask('Remove this calendar from Folio only?','Remove').then(async ok=>{if(!ok)return;await calReq(v==='import'?'clear':'delete',{id:v});close();action('mode:1')}));break
- case 'event':run(showEvent(+v));break
+ case 'event':run(showEvent(v));break
  case 'quit':run(quitFolio());break
  case 'update':run(updatePage());break
  case 'installUpdate':run(installUpdate(el));break
