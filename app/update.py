@@ -8,7 +8,7 @@ import json,os,re,shutil,subprocess,sys,time,zipfile
 from hashlib import sha256
 from pathlib import Path
 
-VERSION='0.18.8'
+VERSION='0.18.9'
 REPO='torikiki/folio-mail'
 BASE=Path(__file__).resolve().parents[1]
 NEW,OLD='_new','_previous'

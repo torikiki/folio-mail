@@ -82,6 +82,9 @@ $('#settings').innerHTML=btn('Settings','Appearance and shortcuts','settings')
 const current=()=>mail.find(m=>m.id===sel)
 const put=(el,html)=>{el.innerHTML=html}
 query.title='Press Enter to ask a question. Try from:anna, has:attachment, filename:pdf, is:unread, after:2026-01-01 or an exact phrase in quotes.'
+// Addresses that no person reads or writes from, in English and Italian.
+const robot=/not?reply|(?:^|[^a-z]|do)not?[^a-z]reply|non.?rispond|notifications?@|(?:^|[^a-z])(?:notific(?:a|he)|alerts?|avvis[io]|mailer-daemon|postmaster|bounces?)(?:[+._-][^@]*)?@/i
+const fromPerson=m=>!m.out&&!m.news&&!m.automated&&!robot.test(m.address)
 function match(m,key,search=''){
  if(acct&&acct!==m.acct)return false
  if(key.startsWith('smart:')&&!search)return !!smartState?.found.has(m.id)&&!['Trash','Drafts'].includes(m.folder)
@@ -114,7 +117,7 @@ function match(m,key,search=''){
   case 'Needs attention':return m.tracked&&(!m.out||m.promise)&&!m.dismissed&&!m.mirror&&canTrack(m)
   case 'Waiting for reply':return m.out&&m.waits&&!m.dismissed&&!m.mirror&&canTrack(m)
   case 'Flagged':return m.flag
-  case 'People':return !m.out&&!m.news&&!/no.?reply|notifications?@/i.test(m.address)&&m.folder==='Inbox'
+  case 'People':return fromPerson(m)&&m.folder==='Inbox'
   case 'Newsletters':return m.news
   case 'Attachments':return m.files.length>0
   default:return m.label===key
@@ -835,16 +838,31 @@ function settings(){
  <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
  <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><div class="flex"><strong>Folio 0.18.8</strong>${grow}${button('Update','update')}</div><p class="meta">Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><div class="flex"><strong>Folio 0.18.9</strong>${grow}${button('Update','update')}</div><p class="meta">Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
 }
 
+const plain=v=>v.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase()
+function contactRows(){
+ const terms=plain($('#contactSearch').value).split(/\s+/).filter(Boolean)
+ const rows=[...correspondents].filter(p=>{const text=plain(team[p][0]+' '+team[p][1]);return terms.every(t=>text.includes(t))})
+ $('.contactHead .count').textContent=rows.length
+ $('#contactList').innerHTML=rows.map(p=>{
+  const [n,a,,co]=team[p]
+  return `<button class="contact" data-act="person:${p}">${avatar(p)}<div class="grow"><b>${esc(n)}</b>${esc(a)}</div><span class="meta">${esc(co)}</span>${icon('ChevronRight')}</button>`
+ }).join('')||`<div class="empty">${icon('Users')}${terms.length?'No matching contacts':'No contacts yet'}<p class="tip">Newsletters and automated senders are listed only if you have written to them.</p></div>`
+}
 function extra(){
  const el=$('#extra')
  if(mode===2){
- el.innerHTML='<div class="panehead"><h2>Contacts</h2></div>'+team.map(([n,a,c,co,ic],p)=>ic||!a||splitAddresses(a).length>1?'':`<button class="contact" data-act="person:${p}">${avatar(p)}<div class="grow"><b>${esc(n)}</b>${esc(a)}</div><span class="meta">${esc(co)}</span>${icon('ChevronRight')}</button>`).join('')
+ // Mail can arrive while someone types, so the search field stays and only the list is drawn again.
+ if(!$('#contactSearch')){
+  el.innerHTML=`<div class="panehead contactHead"><h2>Contacts</h2><span class="count"></span>${grow}<input id="contactSearch" class="field" type="search" aria-label="Search contacts" placeholder="Name or address" autocomplete="off"></div><div id="contactList"></div>`
+  $('#contactSearch').oninput=()=>{contactRows();loadLogos().catch(failure)}
+ }
+ contactRows()
  return
  }
  if(!$('#calGrid')||$('#calGrid').dataset.today!==isoDay())calendarGrid()
@@ -920,7 +938,7 @@ function action(a,el){
  case 'bulkLabel':applyBulk('tag',el,v);break
  case 'bulkMenu':if(picked.size>1)pop(el,bulkOptions(),picked.size+' selected');break
  case 'clearRange':clearRange();render();break
- case 'mode':clearRange();mode=+v;document.body.classList.remove('focus');root.classList.remove('reading');query.value='';render();if(mode===1)loadEvents('auto').catch(failure);break
+ case 'mode':clearRange();mode=+v;document.body.classList.remove('focus');root.classList.remove('reading');query.value='';if($('#contactSearch'))$('#contactSearch').value='';render();if(mode===1)loadEvents('auto').catch(failure);break
  case 'month':showMonth(year,month+(+v));break
  case 'today':showMonth(new Date().getFullYear(),new Date().getMonth());break
 
@@ -1114,6 +1132,7 @@ document.addEventListener('keydown',e=>{
  else if(shade.innerHTML)action('close')
  else if(picked.size>1)action('clearRange')
  else if(document.body.classList.contains('focus'))action('focus')
+ else if(e.target.id==='contactSearch'&&e.target.value){e.target.value='';contactRows()}
  else if(query.value||e.target===query){query.blur();change(folder)}
  else action('back')
  return
@@ -1130,7 +1149,7 @@ document.addEventListener('keydown',e=>{
  if(shade.innerHTML||menu.style.display==='block')return
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();if(e.shiftKey)askDialog();else{query.focus();query.select()}return}
  if(e.target===query&&!e.isComposing&&!/\b(from|to|is|has|filename|before|after|subject):/i.test(query.value)&&e.key==='Enter'&&query.value.trim()){e.preventDefault();clearTimeout(liveTimer);askDialog(query.value.trim());askRun(false).catch(failure);return}
- if(e.target===query||e.ctrlKey||e.metaKey||e.altKey)return
+ if(e.target===query||e.target.id==='contactSearch'||e.ctrlKey||e.metaKey||e.altKey)return
  if(!mode&&e.shiftKey&&['ArrowDown','ArrowUp'].includes(e.key)){
   e.preventDefault()
   const dest=visible[visible.indexOf(current())+(e.key==='ArrowDown'?1:-1)]
@@ -1543,6 +1562,8 @@ window.addEventListener?.('folioRestore',()=>{
   return reload()
  }).catch(failure)
 })
+// Places in team that Contacts lists: people who wrote, and senders of any kind that were written to.
+const correspondents=new Set()
 function hydrate(state){
  searchResults=new Map()
  desktopMode=!!state.desktop;windows=state.windows;boxes=state.accounts;options=state.settings||{}
@@ -1554,7 +1575,7 @@ function hydrate(state){
  apply()
  for(const k in folders)if(k.startsWith('box:'))delete folders[k]
  folderNames={};team.length=0;mail.length=0;team[-1]=['Me','',3,'']
- const people=new Map()
+ const people=new Map(),wroteTo=new Set(),heard=new Set()
  const now=new Date(),prev=new Date(now);prev.setDate(now.getDate()-1)
  const days=[false,true].map(year=>new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',...(year?{year:'numeric'}:{})}))
  const times=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'})
@@ -1579,6 +1600,8 @@ function hydrate(state){
   const who=m.out?(recipientName(m.recipients)||'No recipient'):m.name
   if(!people.has(key))people.set(key,team.push([who,addr,people.size%palette.length,to.length>1?'':addr.split('@')[1]||''])-1)
   m.p=people.get(key)
+  if(m.out)for(const x of [...to,...splitAddresses(m.cc||'')])wroteTo.add(bareAddress(x))
+  else if(fromPerson(m)&&addr)heard.add(m.p)
   // Prefer a real name over a bare address, whichever message has it.
   if(who&&team[m.p][0].toLowerCase()===key)team[m.p][0]=who
   if(m.out)m.to=recipientName(m.recipients)
@@ -1586,6 +1609,9 @@ function hydrate(state){
   m.parents=[]
   mail.push(m)
  }
+ // Keep the order of team, which starts with the newest mail.
+ correspondents.clear()
+ for(const [key,p] of people)if(heard.has(p)||wroteTo.has(key))correspondents.add(p)
  linkMessages()
 }
 function persist(){

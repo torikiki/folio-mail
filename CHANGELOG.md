@@ -1,5 +1,12 @@
 # Changelog
 
+## Folio 0.18.9 · 31 December 2026
+
+- Search Contacts by name or address. Accents do not matter. The list leaves out newsletters and automated
+  senders, unless you have written to them.
+- The People view leaves out more automated mail, such as automatic replies, delivery failures, alerts and
+  Italian notifiche or non-rispondere addresses.
+
 ## Folio 0.18.8 · 30 December 2026
 
 - Invite guests to calendar events. Guests get an email when you save, move or delete the event. Calendar servers
