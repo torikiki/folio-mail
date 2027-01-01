@@ -20,7 +20,10 @@ async function api(opName,data={},attempt=0){
  const r=await res.json();if(r.error)throw Error(r.error);return r.result
 }
 const TODAY='follow:today'
-const pretty=k=>k===TODAY?'Today':folderNames[k]||(k.startsWith('smart:')?k.slice(6):k)
+// The list of one contact is the folder person: and the address.
+const PERSON='person:',addressBook=new Map()
+const contactAt=k=>addressBook.get(k.slice(PERSON.length))
+const pretty=k=>k===TODAY?'Today':folderNames[k]||(k.startsWith('smart:')?k.slice(6):k.startsWith(PERSON)?team[contactAt(k)]?.[0]||k.slice(PERSON.length):k)
 const localKey=d=>d.getFullYear()+'-'+d.getMonth()+'-'+d.getDate()
 const bytes=n=>n<1024?n+' B':n<1048576?Math.ceil(n/1024)+' KB':(n/1048576).toFixed(1)+' MB'
 const box=i=>boxes.find(a=>a.id===i)
@@ -38,9 +41,9 @@ const avatar=p=>{let [name,,,co,ic]=team[p],[bg,fg]=palette[team[p][2]]
  const logo=preferences.logos&&co&&logos.get(co.toLowerCase())
  if(logo)return `<span class="avatar logo ${logo.fill?'fill':''}"><img src="${esc(logo.src)}" alt=""></span>`
  return `<span ${co?'data-host="'+esc(co.toLowerCase())+'" data-person="'+p+'"':''} class="avatar" style="--avatar-bg:${bg};--avatar-ink:${fg}">${ic?icon(ic):esc(initials(name))}</span>`}
-// Ask only for senders on screen, and never because of junk mail or a search.
+// Ask only for senders on screen, and never because of junk mail or a search. The list of a contact can hold junk mail.
 async function loadLogos(){
- if(mode||!preferences.logos||!preferences.faces||query.value.trim()||folder==='Trash'||/spam|junk|indesiderat/i.test(pretty(folder)))return
+ if(mode||!preferences.logos||!preferences.faces||query.value.trim()||folder==='Trash'||folder.startsWith(PERSON)||/spam|junk|indesiderat/i.test(pretty(folder)))return
  const wanted=[...new Set(Array.from(document.querySelectorAll('[data-host]'),n=>n.dataset.host))].filter(h=>!logos.has(h))
  for(const h of wanted)logos.set(h,null)
  // The server checks the saved setting too, so wait until it is stored.
@@ -56,7 +59,7 @@ async function loadLogos(){
 const initials=name=>name.split(/\s+/).map(x=>x.match(/[\p{L}\p{N}]/u)?.[0]).filter(Boolean).slice(0,2).join('').toUpperCase()||'?'
 const mark=l=>l?`<span class="label" style="--color:${labels[l]}">${esc(l)}</span>`:''
 const folders={Inbox:'Inbox',Drafts:'FilePenLine',Sent:'Send',Snoozed:'Clock3',Archive:'Archive',Trash:'Trash2'}
-const views={Unread:'Mail','Needs attention':'ListChecks','Waiting for reply':'Hourglass',Flagged:'Flag',People:'Users',Newsletters:'Newspaper',Attachments:'Paperclip'}
+const views={Unread:'Mail','Needs attention':'ListChecks','Waiting for reply':'Hourglass',Flagged:'Flag',Newsletters:'Newspaper',Attachments:'Paperclip'}
 const custom={},modes=['Mail','Calendar','Contacts']
 let folder='Inbox',mode=0,acct=0,sel=0,filter='All mail',reverse=false,visible=[],expanded=new Set(),brief=false,toastTimer,activeDraft=null,src=null,month=new Date().getMonth(),year=new Date().getFullYear()
 let preferences={theme:'Dark',density:'Compact',size:'Small',faces:true,autoImages:false,logos:false}
@@ -110,6 +113,11 @@ function match(m,key,search=''){
  }
  if(Object.hasOwn(folders,key))return m.folder===key
  if(['Trash','Drafts'].includes(m.folder))return false
+ // Everything from a contact and to them, once, even when several folders hold a copy.
+ if(key.startsWith(PERSON)){
+  const who=key.slice(PERSON.length)
+  return !m.mirror&&(m.out?m.sentTo.includes(who):m.address.toLowerCase()===who)
+ }
  switch(key){
   case 'Unread':return m.unread&&!m.out
   case TODAY:return !!todayGroup(m)
@@ -117,7 +125,6 @@ function match(m,key,search=''){
   case 'Needs attention':return m.tracked&&(!m.out||m.promise)&&!m.dismissed&&!m.mirror&&canTrack(m)
   case 'Waiting for reply':return m.out&&m.waits&&!m.dismissed&&!m.mirror&&canTrack(m)
   case 'Flagged':return m.flag
-  case 'People':return fromPerson(m)&&m.folder==='Inbox'
   case 'Newsletters':return m.news
   case 'Attachments':return m.files.length>0
   default:return m.label===key
@@ -236,9 +243,9 @@ async function folderOp(op,el){
   toast(op==='create'?'Folder created':op==='delete'?'Folder deleted':'Folders refreshed')
  }finally{dialog.inert=false}
 }
-function groupKey(m,people){
+function groupKey(m){
  const subject=m.title.replace(/^(?:(?:re|r|rif|ris|fw|fwd|i|aw|sv|tr)(?:\[\d+\])?\s*:\s*)+/i,'').trim().replace(/\s+/g,' ').toLowerCase()
- return JSON.stringify([m.acct,people?'sender':'subject',people?m.address.trim().toLowerCase()||m.id:subject&&subject!=='(no subject)'?subject:m.id])
+ return JSON.stringify([m.acct,subject&&subject!=='(no subject)'?subject:m.id])
 }
 
 
@@ -589,17 +596,17 @@ function list(reset){
  const canDismiss=followView()
  const q=query.value.trim(),old=reset?0:side.querySelector('.scroll')?.scrollTop||0
  visible=mail.filter(m=>match(m,folder,q)&&(filter==='All mail'||(filter==='Unread'?m.unread:filter==='Flagged'?m.flag:m.files.length)))
- const people=folder==='People'&&!q
- const group=people||(!q&&Object.hasOwn(folders,folder)&&!['Trash','Drafts','Snoozed'].includes(folder))
+ const person=folder.startsWith(PERSON)&&!q
+ const group=!q&&Object.hasOwn(folders,folder)&&!['Trash','Drafts','Snoozed'].includes(folder)
  groups=new Map()
  const map=new Map()
  for(const m of visible){
-  const key=group?groupKey(m,people):m.id
+  const key=group?groupKey(m):m.id
   if(!map.has(key))map.set(key,{key,head:m,items:[]})
   map.get(key).items.push(m)
  }
  if(!q&&folder==='Inbox'&&filter==='All mail'){
-  for(const m of mail)if(m.folder==='Sent')map.get(groupKey(m,false))?.items.push(m)
+  for(const m of mail)if(m.folder==='Sent')map.get(groupKey(m))?.items.push(m)
  }
  let rows=Array.from(map.values())
  // Keep child messages available to a range selection, even across a thread boundary.
@@ -635,8 +642,8 @@ function list(reset){
  function entry(m,row=null,child=false){
   const many=row&&row.items.length>1,sent=m.out
   const label=sent?'To '+(m.to||team[m.p][0]):m.name||m.address
-  const heading=people?label:many?m.title:label
-  const second=people&&child?m.title:many&&!people?label:m.title
+  const heading=many?m.title:label
+  const second=many?label:m.title
   const tags=canDismiss?followTags(m,today):''
   const active=(!many||!row.open)&&(picked.size?picked.has(m.id):sel===m.id)
   return `<div tabindex="0" role="button" aria-pressed="${active}" class="entry ${child?'childMail':''} ${(many?row.items.some(x=>x.unread):m.unread)?'unread':''} ${active?'chosen':''}" data-act="${many?'bundle':'read'}:${m.id}" ${many?'aria-expanded="'+row.open+'"':''}>
@@ -665,18 +672,22 @@ function list(reset){
   return `<div class="block" data-block="${i}"${b.filled?'':` style="height:${high}px"`}>${b.filled?b.html():''}</div>`
  }).join('')
 
- side.innerHTML=`<div class="panehead"><h2 class="ell">${picked.size>1?picked.size+' selected':esc(name)}</h2>${picked.size>1?btn('Ellipsis','Selection actions','bulkMenu')+btn('X','Clear selection','clearRange'):'<span class="count">'+rows.length+'</span>'}${grow}${!q&&picked.size<2&&unreadIn('view:'+folder).length?btn('MailOpen','Mark all as read','markRead'):''}${btn('ListFilter','Filter · '+filter,'filter',filter==='All mail'?'':'on')}${btn(reverse?'ArrowUpNarrowWide':'ArrowDownWideNarrow','Reverse order','sort',reverse?'on':'')}</div>`+(filter!=='All mail'?`<button class="option on" data-act="filterBy:All mail">${filter}${grow}${icon('X','small')}</button>`:'')+(today?todayTools():canDismiss?followTools():smartView()&&!q?smartTools():'')+`<div class="scroll">${text||'<div class="empty">'+(today&&filter==='All mail'?icon('CircleCheck')+'Nothing to do today':icon('Inbox')+'No matching mail'+(canDismiss&&filter==='All mail'?'<p class="tip">'+(folder==='Waiting for reply'?'Right-click a sent email and choose Track reply.':'Right-click a received email and choose Needs attention.')+'</p>':''))+'</div>'}</div>`
+ side.innerHTML=`<div class="panehead">${person&&picked.size<2?btn('ChevronLeft','Back to Contacts','contacts'):''}<h2 class="ell">${picked.size>1?picked.size+' selected':esc(name)}</h2>${picked.size>1?btn('Ellipsis','Selection actions','bulkMenu')+btn('X','Clear selection','clearRange'):'<span class="count">'+rows.length+'</span>'}${grow}${!q&&picked.size<2&&unreadIn('view:'+folder).length?btn('MailOpen','Mark all as read','markRead'):''}${btn('ListFilter','Filter · '+filter,'filter',filter==='All mail'?'':'on')}${btn(reverse?'ArrowUpNarrowWide':'ArrowDownWideNarrow','Reverse order','sort',reverse?'on':'')}</div>`+(filter!=='All mail'?`<button class="option on" data-act="filterBy:All mail">${filter}${grow}${icon('X','small')}</button>`:'')+(today?todayTools():canDismiss?followTools():smartView()&&!q?smartTools():person?personTools():'')+`<div class="scroll">${text||'<div class="empty">'+(today&&filter==='All mail'?icon('CircleCheck')+'Nothing to do today':icon('Inbox')+'No matching mail'+(canDismiss&&filter==='All mail'?'<p class="tip">'+(folder==='Waiting for reply'?'Right-click a sent email and choose Track reply.':'Right-click a received email and choose Needs attention.')+'</p>':''))+'</div>'}</div>`
  const pane=side.querySelector('.scroll')
  pane.scrollTop=old
  pane.onscroll=()=>{if(!blockTimer)blockTimer=requestAnimationFrame(()=>{blockTimer=0;fillBlocks()})}
  fillBlocks()
 }
 
+function personTools(){
+ const p=contactAt(folder)
+ return p===undefined?'':`<div class="followTools"><div class="flex"><span class="meta grow">${esc(team[p][1])}</span><button class="secondary" data-act="write:${p}">${icon('SquarePen')}Write email</button></div></div>`
+}
 function displayMessage(source,body){
  if(source?.lazy){readBody(source);return '<div class="copy meta" data-copy="'+source.id+'">Loading message…</div>'}
  if(source&&!plainOnly&&showsDesign(source)){
   const page=mailPage(source)
-  return '<div class="copy designed" data-copy="'+source.id+'">'+(page.blocked?imageButton(source):'')+'<iframe class="mailFrame" title="Message" sandbox="allow-same-origin" data-frame="'+source.id+'" style="height:'+(frameHeights.get(source.id)||320)+'px" srcdoc="'+esc(page.html)+'"></iframe></div>'
+  return '<div class="copy designed" data-copy="'+source.id+'">'+(page.blocked?imageButton(source):'')+'<iframe class="mailFrame'+(page.dark?' dark':'')+'" title="Message" sandbox="allow-same-origin" data-frame="'+source.id+'"'+(page.blocked?' data-blocked':'')+' style="height:'+(frameHeights.get(source.id)||320)+'px" srcdoc="'+esc(page.html)+'"></iframe></div>'
  }
  if(source&&!plainOnly&&(source.rich||source.html)){
   const content=formatted(source.rich||source.html,source,!!source.key)
@@ -838,7 +849,7 @@ function settings(){
  <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
  <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><div class="flex"><strong>Folio 0.18.9</strong>${grow}${button('Update','update')}</div><p class="meta">Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><div class="flex"><strong>Folio 0.18.10</strong>${grow}${button('Update','update')}</div><p class="meta">Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -860,7 +871,7 @@ function extra(){
  // Mail can arrive while someone types, so the search field stays and only the list is drawn again.
  if(!$('#contactSearch')){
   el.innerHTML=`<div class="panehead contactHead"><h2>Contacts</h2><span class="count"></span>${grow}<input id="contactSearch" class="field" type="search" aria-label="Search contacts" placeholder="Name or address" autocomplete="off"></div><div id="contactList"></div>`
-  $('#contactSearch').oninput=()=>{contactRows();loadLogos().catch(failure)}
+  $('#contactSearch').oninput=contactRows
  }
  contactRows()
  return
@@ -939,6 +950,8 @@ function action(a,el){
  case 'bulkMenu':if(picked.size>1)pop(el,bulkOptions(),picked.size+' selected');break
  case 'clearRange':clearRange();render();break
  case 'mode':clearRange();mode=+v;document.body.classList.remove('focus');root.classList.remove('reading');query.value='';if($('#contactSearch'))$('#contactSearch').value='';render();if(mode===1)loadEvents('auto').catch(failure);break
+ // Back from the list of one contact. The search and the place in the list stay.
+ case 'contacts':clearRange();mode=2;document.body.classList.remove('focus');root.classList.remove('reading');render();break
  case 'month':showMonth(year,month+(+v));break
  case 'today':showMonth(new Date().getFullYear(),new Date().getMonth());break
 
@@ -968,7 +981,7 @@ function action(a,el){
 
  case 'tag':pop(el,[...Object.keys(labels).map(l=>[l,'setlabel:'+l,'Tag',m.label===l]),['No label','setlabel:','X',!m.label]],'Label');break
 
- case 'more':pop(el,[[plainOnly?'Formatted message':'Plain text','plain','TextAlignStart'],...(!plainOnly&&m.rich&&!m.key?[[showsDesign(m)?'Simple view':'Original design','design','Newspaper']]:[]),...(m.partial?[]:[['View source','source:'+m.id,'Code']]),[m.pin?'Unpin':'Pin','pin','Pin'],[m.muted?'Unmute':'Mute','muted','BellOff'],[m.unread?'Mark as read':'Mark unread','unread','Mail'],...trackingOption(m),['Move to inbox','restore','Inbox'],...moveOption([m]),['Label','tag','Tag'],[m.folder==='Trash'?'Restore':'Move to trash','trash','Trash2']]);break
+ case 'more':pop(el,[[plainOnly?'Formatted message':'Plain text','plain','TextAlignStart'],...(!plainOnly&&m.rich&&!m.key?[[showsDesign(m)?'Simple view':'Original design','design','Newspaper'],...(showsDesign(m)&&preferences.theme!=='Light'?[[lightMail.has(m.id)?'Dark colours':'Original colours','colours',lightMail.has(m.id)?'Moon':'Sun']]:[])]:[]),...(m.partial?[]:[['View source','source:'+m.id,'Code']]),[m.pin?'Unpin':'Pin','pin','Pin'],[m.muted?'Unmute':'Mute','muted','BellOff'],[m.unread?'Mark as read':'Mark unread','unread','Mail'],...trackingOption(m),['Move to inbox','restore','Inbox'],...moveOption([m]),['Label','tag','Tag'],[m.folder==='Trash'?'Restore':'Move to trash','trash','Trash2']]);break
 
  case 'focus':document.body.classList.toggle('focus');reader();break
  case 'history':if(expanded.has(+v))expanded.delete(+v);else{expanded.add(+v);openedMail.add(current()?.parents[+v]?.id)}reader();break
@@ -982,7 +995,7 @@ function action(a,el){
  case 'density':if(!v){pop(el,densities.map(x=>[x,'density:'+x,'Rows3',preferences.density===x]),'Display density');break}
  case 'theme':case 'size':case 'faces':if(k==='faces')preferences.faces=!preferences.faces;else preferences[k]=v;apply();persist();render();if(shade.innerHTML)settings();break
  case 'smart view':case 'label':modal('New '+k,`<label><span>Name</span><input maxlength="36" id="newname"></label>${k==='label'?'':'<label><span>Contains</span><input id="match" placeholder="Sender, keyword or file name"></label>'}<hr><div class="flex">${grow}<button class="primary" data-act="create:${k}">Create</button></div>`);break
- case 'create':{let n=$('#newname').value.trim(),q=$('#match')?.value.trim();if(!n||n==='Ask mail'||n.startsWith("box:")||n.startsWith('smart:')||n===TODAY||n in views||n in labels||n in folders||q===''){toast('Enter a unique name and complete all fields');break}if(q){views[n]='Search';custom[n]=q}else labels[n]='#c596b5';persist();close();change(n);break}
+ case 'create':{let n=$('#newname').value.trim(),q=$('#match')?.value.trim();if(!n||n==='Ask mail'||n.startsWith("box:")||n.startsWith('smart:')||n.startsWith(PERSON)||n===TODAY||n in views||n in labels||n in folders||q===''){toast('Enter a unique name and complete all fields');break}if(q){views[n]='Search';custom[n]=q}else labels[n]='#c596b5';persist();close();change(n);break}
  }
 }
 // Leave browser clipboard and accessibility actions intact on inputs, links and selections.
@@ -1574,8 +1587,8 @@ function hydrate(state){
  for(const k of Object.keys(custom))views[k]='Search'
  apply()
  for(const k in folders)if(k.startsWith('box:'))delete folders[k]
- folderNames={};team.length=0;mail.length=0;team[-1]=['Me','',3,'']
- const people=new Map(),wroteTo=new Set(),heard=new Set()
+ folderNames={};team.length=0;mail.length=0;addressBook.clear();team[-1]=['Me','',3,'']
+ const wroteTo=new Set(),heard=new Set()
  const now=new Date(),prev=new Date(now);prev.setDate(now.getDate()-1)
  const days=[false,true].map(year=>new Intl.DateTimeFormat('en-GB',{weekday:'short',day:'numeric',month:'short',...(year?{year:'numeric'}:{})}))
  const times=new Intl.DateTimeFormat('en-GB',{hour:'2-digit',minute:'2-digit'})
@@ -1598,9 +1611,9 @@ function hydrate(state){
   const to=m.out?splitAddresses(m.recipients||''):[]
   const addr=m.out?(to.length===1?bareAddress(to[0]):m.recipients):m.address,key=addr.toLowerCase()
   const who=m.out?(recipientName(m.recipients)||'No recipient'):m.name
-  if(!people.has(key))people.set(key,team.push([who,addr,people.size%palette.length,to.length>1?'':addr.split('@')[1]||''])-1)
-  m.p=people.get(key)
-  if(m.out)for(const x of [...to,...splitAddresses(m.cc||'')])wroteTo.add(bareAddress(x))
+  if(!addressBook.has(key))addressBook.set(key,team.push([who,addr,addressBook.size%palette.length,to.length>1?'':addr.split('@')[1]||''])-1)
+  m.p=addressBook.get(key)
+  if(m.out){m.sentTo=[...to,...splitAddresses(m.cc||'')].map(bareAddress);m.sentTo.forEach(x=>wroteTo.add(x))}
   else if(fromPerson(m)&&addr)heard.add(m.p)
   // Prefer a real name over a bare address, whichever message has it.
   if(who&&team[m.p][0].toLowerCase()===key)team[m.p][0]=who
@@ -1611,7 +1624,7 @@ function hydrate(state){
  }
  // Keep the order of team, which starts with the newest mail.
  correspondents.clear()
- for(const [key,p] of people)if(heard.has(p)||wroteTo.has(key))correspondents.add(p)
+ for(const [key,p] of addressBook)if(heard.has(p)||wroteTo.has(key))correspondents.add(p)
  linkMessages()
 }
 function persist(){
@@ -2031,8 +2044,9 @@ function formatted(s,source=null,own=false){
  }catch{return ''}
 }
 const imageButton=m=>`<button class="secondary showImages" data-act="images:${m.id}" title="Remote images may inform the sender that you opened this message">${icon('FileImage')} Load external images</button>`
-// Designed mail, such as newsletters, needs its own style sheet and colours. It is shown on a light page in a
-// sandboxed frame. Scripts cannot run there, its styles cannot reach Folio, and its policy blocks remote content.
+// Designed mail, such as newsletters, needs its own style sheet. It is shown in a sandboxed frame, on a light page
+// or with colours adapted to the dark theme. Scripts cannot run there, its styles cannot reach Folio, and its
+// policy blocks remote content.
 const designChoice=new Map(),designs=new WeakMap(),frameHeights=new Map()
 function showsDesign(m){
  if(!m?.rich||m.key)return false
@@ -2072,8 +2086,90 @@ function mailPage(m){
  const policy="default-src 'none'; style-src 'unsafe-inline'; font-src data:; form-action 'none'; base-uri 'none'; img-src data:"+(allowed?' https:':'')
  const head='<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'+policy+'"><meta name="referrer" content="no-referrer"><style>html{background:#fff;color-scheme:light}body{margin:0;color:#222;font:14px/1.5 Arial,sans-serif}</style>'
  // The frame grows with its content, so heights taken from the window would never settle.
+ const dark=darkMail(m)
+ // Hide the light page until its colours are adapted. It appears by itself if that never happens.
+ const hold=dark?'<style>@keyframes folioShow{to{opacity:1}}html{opacity:0;animation:folioShow 0s 1s forwards}</style>':''
  const fit='<style>html,body{height:auto!important;min-height:0!important}body{display:flow-root!important}html{overflow-y:hidden!important}</style>'
- return {blocked:blocked&&!allowed,html:'<!doctype html><html><head>'+head+d.head.innerHTML+fit+'</head>'+d.body.outerHTML+'</html>'}
+ return {dark,blocked:blocked&&!allowed,html:'<!doctype html><html><head>'+head+d.head.innerHTML+fit+hold+'</head>'+d.body.outerHTML+'</html>'}
+}
+// Messages shown in their original colours although the theme is dark.
+const lightMail=new Set()
+const darkMail=m=>preferences.theme!=='Light'&&!lightMail.has(m.id)
+// Colours are [red, green, blue, alpha], from 0 to 255 and from 0 to 1.
+function readColour(v){
+ const hex=/^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(v)
+ if(hex)return [...hex.slice(1).map(x=>parseInt(x,16)),1]
+ const n=/^rgba?\(([^)]*)\)$/.exec(v)?.[1].split(/[\s,/]+/).map(Number)
+ return n&&n.length>2&&!n.some(Number.isNaN)?[n[0],n[1],n[2],n[3]??1]:null
+}
+const WHITE=[255,255,255,1]
+const mixColour=(a,b,t)=>[0,1,2].map(i=>Math.round(a[i]+(b[i]-a[i])*t)).concat(1)
+const rgb=c=>'rgb('+c.slice(0,3).join(', ')+')'
+const lightness=c=>(Math.max(...c.slice(0,3))+Math.min(...c.slice(0,3)))/510
+const vividness=c=>(Math.max(...c.slice(0,3))-Math.min(...c.slice(0,3)))/255
+function contrast(a,b){
+ const [x,y]=[a,b].map(c=>{const [r,g,l]=c.map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4);return .2126*r+.7152*g+.0722*l+.05})
+ return Math.max(x,y)/Math.min(x,y)
+}
+// White becomes the colour of the reading pane and greys keep their order. Pastels keep a hint of their
+// colour. Dark areas and bright ones, such as buttons, stay as designed.
+function darkGround(c,pane){
+ const l=lightness(c),v=vividness(c)
+ if(l<.5||v>.5&&l<.75)return c
+ if(v<.08)return mixColour(pane,WHITE,(1-l)*.7)
+ const low=Math.min(...c.slice(0,3)),pure=c.slice(0,3).map(x=>(x-low)/v)
+ return mixColour(pane,pure,.1+v*.3)
+}
+// Text on an area that changed. It stays readable, and text that was hidden in the background stays hidden.
+function darkInk(c,was,now){
+ if(contrast(c,was)<1.2)return now
+ let ink=vividness(c)<.08?mixColour([236,239,248],now,lightness(c)*.75):c
+ for(let t=.1;t<1&&contrast(ink,now)<4.5;t+=.1)ink=mixColour(ink,WHITE,t)
+ return ink
+}
+function darken(d,blocked){
+ const view=d.defaultView,pane=readColour(getComputedStyle(doc).getPropertyValue('--bg').trim())||[32,35,46,1],edits=[],images=[]
+ // Read every colour before changing one, because text colours are inherited.
+ const visit=(el,was,now)=>{
+  const s=view.getComputedStyle(el),set={},picture=s.backgroundImage||'none',own=readColour(s.backgroundColor)
+  if(own?.[3]){
+   const flat=mixColour(was,own,own[3])
+   now=own[3]<1&&now===was?flat:darkGround(flat,pane)
+   was=flat
+   if(now===flat)was=now
+   if(own[3]<1||now!==was)set['background-color']=rgb(now)
+  }else if(!own&&s.backgroundColor&&s.backgroundColor!=='transparent')now=was
+  // Keep the design above a picture or gradient. Put the original colour below it in case it is transparent.
+  if(picture!=='none'&&!(blocked&&/^url\(["']?https:/i.test(picture))){now=was;set['background-color']=rgb(was)}
+  const ink=readColour(s.color)
+  if(ink){const flat=mixColour(was,ink,ink[3]);set.color=rgb(now===was?flat:darkInk(flat,was,now))}
+  if(now!==was){
+   for(const edge of ['top','right','bottom','left']){
+    const line=parseFloat(s.getPropertyValue('border-'+edge+'-width'))>0&&readColour(s.getPropertyValue('border-'+edge+'-color'))
+    if(!line||!line[3])continue
+    const flat=mixColour(was,line,line[3])
+    const ground=darkGround(flat,pane)
+    if(vividness(flat)<.08)set['border-'+edge+'-color']=rgb(mixColour(now,WHITE,.06+(1-lightness(flat))*.8))
+    else if(ground!==flat)set['border-'+edge+'-color']=rgb(mixColour(ground,WHITE,.15))
+   }
+   if(el.tagName==='IMG')images.push(el)
+  }
+  edits.push([el,set])
+  for(const child of el.children)if(child.tagName!=='HEAD')visit(child,was,now)
+ }
+ visit(d.documentElement,WHITE,WHITE)
+ for(const [el,set] of edits)for(const k in set)el.style.setProperty(k,set[k],'important')
+ d.documentElement.style.setProperty('animation','none','important')
+ d.documentElement.style.setProperty('opacity','1','important')
+ return images
+}
+// Many logos are dark and transparent. A faint glow keeps them readable on the dark page. Pictures that
+// touch are slices of one design, and large ones are photos. Both stay as they are.
+function outlineLogos(images){
+ const all=images.filter(n=>n.naturalWidth>8).map(n=>[n,n.getBoundingClientRect()])
+ const near=(a,b)=>a.left<b.right+2&&b.left<a.right+2&&a.top<b.bottom+2&&b.top<a.bottom+2
+ for(const [n,r] of all)if(r.width>8&&r.height>8&&r.height<=120&&!all.some(([x,other])=>x!==n&&near(r,other)))
+  n.style.setProperty('filter','drop-shadow(0 0 3px rgba(255,255,255,.4))','important')
 }
 function fitFrame(frame){
  let page=null,turns=0
@@ -2081,6 +2177,10 @@ function fitFrame(frame){
   const d=frame.contentDocument
   if(!d?.body||d===page||d.URL!=='about:srcdoc'||d.readyState==='loading')return !!page
   page=d
+  if(frame.matches('.dark')){
+   const images=darken(d,frame.matches('[data-blocked]')),finish=()=>outlineLogos(images)
+   if(d.readyState==='complete')finish();else frame.addEventListener('load',finish,{once:true})
+  }
   let times=0,width=0
   const measure=()=>{
    if(!frame.isConnected||times++>60)return
@@ -2964,6 +3064,7 @@ function handleLive(k,v,el,m){
  case 'file':run(download(v));break
  case 'body':el.disabled=true;run(api('fetch',{id:+v}).then(()=>reload()).finally(()=>el.disabled=false));break
  case 'plain':plainOnly=!plainOnly;reader();break
+ case 'colours':if(!lightMail.delete(m.id))lightMail.add(m.id);reader();break
  case 'design':designChoice.set(m.id,!showsDesign(m));reader();break
  case 'source':run(viewSource(+v));break
  case 'sourceTab':run(viewSource(sourceView.id,v));break
@@ -2999,7 +3100,7 @@ function handleLive(k,v,el,m){
  case 'archive':move(m.folder==='Archive'?'Inbox':'Archive');break
  case 'snooze':if(m.wake)move('Inbox');else pop(el,[['In one hour','wake:hour','Clock3'],['Tomorrow · 09:00','wake:tomorrow','CalendarDays'],['Next Monday · 09:00','wake:week','CalendarClock']],'Snooze locally');break
  case 'wake':{let d=new Date();if(v==='hour')d.setTime(d.getTime()+3600000);else{d.setDate(d.getDate()+(v==='week'?8-(d.getDay()||7):1));d.setHours(9,0,0,0)}move('Snoozed',d.getTime());break}
- case 'person':modal(team[v][0],`<div class="flex">${avatar(+v)}<div class="grow">${esc(team[v][1])}</div>${btn('SquarePen','Write email','write:'+v)}</div><hr><div class="section">Conversations</div>${mail.filter(a=>a.p===+v).map(a=>'<button class="option" data-act="open:'+a.id+'">'+icon('Mail')+'<span class="ell">'+esc(a.title)+'</span></button>').join('')}`);break
+ case 'person':acct=0;change(PERSON+team[v][1].toLowerCase());break
  case 'write':close();compose('compose',+v);break
  case 'open':{const x=byID(v);close();acct=0;change(x.folder);if(!visible.some(t=>t.id===x.id)){query.value=x.title;change(x.folder,true)}read(x.id);break}
  case 'compose':case 'edit':case 'reply':case 'replyall':case 'forward':case 'attach':compose(k);break

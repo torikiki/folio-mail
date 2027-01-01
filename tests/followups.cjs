@@ -207,7 +207,7 @@ async function run(){
  assert.deepEqual(Array.from(w.document.querySelectorAll('aside .entry .name'),n=>n.textContent),['To Vale, Ada','To Sara +1','To bob@shop.example.test'])
  assert.deepEqual(Array.from(w.document.querySelectorAll('aside .avatar'),n=>n.textContent),['VA','S1','B'].map((x,i)=>i===1?'S1':x))
  assert.match($('aside .entry time').textContent,/^\d\d:\d\d$/)
- view(today);assert.match($('aside .entry time').textContent,/^\w{3} \d{1,2} \w{3}/)
+ view(today);assert.match($('aside .entry time').textContent,/^\w{3},? \d{1,2} \w{3}/)
  // Company icons are asked for only after they are turned on, and never for trash.
  assert(!requests.some(r=>r.opName==='logos'))
  const plainFetch=w.fetch,pixel='data:image/png;base64,iVBORw0KGgo='
@@ -226,8 +226,8 @@ async function run(){
  click('#settings button');click('[data-act="logos"]');click('[data-act="close"]');assert(!$('.avatar.logo'));w.fetch=plainFetch
  // Follow-ups lead the sidebar. Less used views fold away, and the open one stays visible.
  assert.deepEqual(Array.from(w.document.querySelectorAll('nav [data-group=follow]'),n=>n.dataset.side),['view:follow:today','view:Needs attention','view:Waiting for reply'])
- assert(!$('nav [data-act="view:People"]'));w.test.change('Flagged');assert($('nav [data-act="view:Flagged"]'))
- click('[data-act="moreViews"]');assert($('nav [data-act="view:People"]'));click('[data-act="moreViews"]');await w.test.drain()
+ assert(!$('nav [data-act="view:Newsletters"]'));w.test.change('Flagged');assert($('nav [data-act="view:Flagged"]'))
+ click('[data-act="moreViews"]');assert($('nav [data-act="view:Newsletters"]'));click('[data-act="moreViews"]');await w.test.drain()
  // Each action has one place around an open message.
  view('Sent')
  for(const name of ['reply','replyall','forward','archive','trash','more'])assert.equal(w.document.querySelectorAll('main [data-act="'+name+'"]').length,1,name)

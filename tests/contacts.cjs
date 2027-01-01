@@ -1,4 +1,4 @@
-// The People view and Contacts leave out newsletters and automated senders.
+// Contacts leaves out newsletters and automated senders, and lists all mail from and to one person.
 const {JSDOM}=require('jsdom'),assert=require('node:assert/strict'),fs=require('fs'),path=require('path')
 const app=path.resolve(__dirname,'../app'),wait=(ms=40)=>new Promise(r=>setTimeout(r,ms))
 const dom=new JSDOM(fs.readFileSync(path.join(app,'index.html'),'utf8'),{url:'http://localhost/#key',runScripts:'outside-only',pretendToBeVisual:true})
@@ -24,15 +24,13 @@ w.fetch=async(_,o)=>{
  return {ok:true,json:async()=>({result:r.opName==='state'?state():r.opName==='calendar'?{events:[],servers:[],calendars:[],warnings:[]}:[]})}
 }
 const ui=fs.readFileSync(path.join(app,'ui.js'),'utf8')
-w.eval(ui.slice(0,ui.lastIndexOf('start().catch('))+'\nwindow.t={reload,change,action,people:()=>visible.map(m=>m.address)}})()')
+w.eval(ui.slice(0,ui.lastIndexOf('start().catch('))+'\nwindow.t={reload,action}})()')
 const local=list=>list.map(x=>x.split('@')[0]).sort()
 const listed=()=>local($$('.contact').map(n=>n.querySelector('.grow').lastChild.textContent))
 const type=async v=>{$('#contactSearch').value=v;$('#contactSearch').dispatchEvent(new w.Event('input'));await wait(5)}
 const key=k=>$('#contactSearch').dispatchEvent(new w.KeyboardEvent('keydown',{key:k,bubbles:true,cancelable:true}))
 ;(async()=>{
- await w.t.reload(true);w.t.change('People')
- assert.deepEqual(local([...w.t.people()]),[...humans].sort())
- w.t.action('mode:2')
+ await w.t.reload(true);w.t.action('mode:2')
  // Archived mail counts. Newsletters are listed only after an email to them.
  const all=[...humans,'nicolo','list','cc','only.sent'].sort()
  assert.deepEqual(listed(),all);assert.equal($('.contactHead .count').textContent,String(all.length))
@@ -45,9 +43,21 @@ const key=k=>$('#contactSearch').dispatchEvent(new w.KeyboardEvent('keydown',{ke
  key('c');await wait();assert(!$('.modal'),'typing C does not open the composer')
  await type('offers');assert.equal(listed().length,0);assert.match($('#contactList').textContent,/No matching contacts/)
  key('Escape');assert.equal(field.value,'');assert.equal(listed().length,all.length+1);assert($('#app').classList.contains('other'))
- // The row opens the right person.
- await type('nicolo');$('.contact').click();assert.equal($('.modal h2').textContent,'Nicolò Bianchi');w.t.action('close')
+ // One person: mail from every folder except Trash and Drafts, both ways and without second copies.
+ add('Anna.Rossi@people.test',{title:'Filed',folder:'Archive',mid:'<1@x>'});add('anna.rossi@people.test',{title:'Filed',mid:'<1@x>'})
+ add('anna.rossi@people.test',{title:'Deleted',folder:'Trash'});sent('anna.rossi@people.test',{title:'Unsent',folder:'Drafts',key:'d'})
+ sent('Luca <luca@people.test>',{title:'Copied',cc:'Anna <anna.rossi@people.test>'});sent('xanna.rossi@people.test',{title:'Longer address'})
+ await w.t.reload(true);await type('rossi anna')
+ $$('.contact').find(n=>n.textContent.includes('anna.rossi')&&!n.textContent.includes('xanna')).click()
+ assert(!$('#app').classList.contains('other'));assert.equal($('aside h2').textContent,'anna.rossi')
+ const titles=$$('aside .entry .subject').map(n=>n.textContent)
+ assert.deepEqual(titles.filter(x=>!x.startsWith('Mail ')),['Filed','Copied']);assert.equal(titles.length,4)
+ assert.match($('.followTools').textContent,/anna\.rossi@people\.test/);$('.followTools [data-act^="write:"]').click()
+ assert.equal($('#to').value,'anna.rossi@people.test');w.t.action('close');await wait()
+ // Back keeps the search.
+ $('[data-act="contacts"]').click();assert($('#app').classList.contains('other'));assert.equal($('#contactSearch').value,'rossi anna')
+ await type('nicolo');$('.contact').click();assert.equal($('aside h2').textContent,'Nicolò Bianchi')
  w.t.action('mode:0');w.t.action('mode:2');assert.equal($('#contactSearch').value,'')
- w.t.action('mode:1');w.t.action('mode:2');assert.equal(listed().length,all.length+1)
- console.log('People view and Contacts passed');w.close()
+ w.t.action('mode:1');w.t.action('mode:2');assert.equal(listed().length,all.length+3)
+ console.log('Contacts passed');w.close()
 })().catch(e=>{console.error(e);process.exit(1)})
