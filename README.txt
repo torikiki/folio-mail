@@ -1,4 +1,4 @@
-Folio 0.18.9 · Windows x64 · 31 December 2026
+Folio 0.18.10 · Windows x64 · 1 January 2027
 
 First launch
 
@@ -61,8 +61,13 @@ this computer. The website can see your IP address. Personal addresses,
 trash, junk folders and search results are never looked up. An icon does not
 prove that an email is genuine.
 
-Newsletters appear with their original design on a light page. More
-actions > Simple view shows one message in the Folio style instead.
+Newsletters and other designed mail keep their layout. In the dark theme,
+Folio darkens the page and lightens the text. Photos stay as they are. If
+something is hard to read, choose More actions > Original colours for that
+message. Simple view shows it in the Folio style instead.
+
+Open Contacts and choose a person to see all mail from them and to them,
+from every folder except Trash and Drafts.
 
 The </> button above a message shows its source. HTML is the page itself.
 Full message adds the headers and is read from your mail server.

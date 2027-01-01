@@ -1,5 +1,12 @@
 # Changelog
 
+## Folio 0.18.10 · 1 January 2027
+
+- Choose a person in Contacts to see all mail from them and to them in one list, from every folder except Trash
+  and Drafts. The list replaces the People view, which only grouped the inbox by sender.
+- In the dark theme, newsletters, invoices and other designed mail are dark too. Photos and bright buttons stay as
+  they are. Choose More actions > Original colours to see one message as it was designed.
+
 ## Folio 0.18.9 · 31 December 2026
 
 - Search Contacts by name or address. Accents do not matter. The list leaves out newsletters and automated

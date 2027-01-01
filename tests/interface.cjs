@@ -210,7 +210,7 @@ async function test(line){
  assert.equal(t.document.querySelectorAll('.childMail').length,2)
  act(t.document.querySelectorAll('.childMail')[1].dataset.act)
  assert.equal(t.document.querySelectorAll('article').length,1)
- act('view:People');assert.equal(t.document.querySelectorAll('.entry:not(.childMail)').length,1)
+ act('mode:2');act(sel('.contact').dataset.act);assert.equal(t.document.querySelectorAll('.entry').length,2)
  act('view:Inbox')
  const menuEvent=new t.MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:240,clientY:120})
  sel('.entry').dispatchEvent(menuEvent);assert(menuEvent.defaultPrevented)
