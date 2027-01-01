@@ -1,5 +1,10 @@
 # Changelog
 
+## Folio 0.18.12 · 1 January 2027
+
+- Quit Folio and Update and restart now work during a sync. Folio finishes the change it is sending to the mail
+  server, stops, and fetches the rest of the mail at the next sync. Before, a long first sync blocked both.
+
 ## Folio 0.18.11 · 1 January 2027
 
 - Updating from Settings no longer stops with operating system error 183 when the Folio folder, or a part of it, is

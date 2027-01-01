@@ -1,6 +1,6 @@
 """Open the desktop window with an empty test profile, quit it, and fail on any error.
 
-Runs inside the packaged app: runtime\\python.exe tools\\check_windows_quit.py <settings|tray> <app folder>
+Runs inside the packaged app: runtime\\python.exe tools\\check_windows_quit.py <settings|tray|sync> <app folder>
 """
 import json, os, sys, threading, time, traceback
 from http.client import HTTPConnection
@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(sys.argv[2]).resolve()
 sys.path[:0] = [str(ROOT / 'app'), str(ROOT / 'vendor')]
-import desktop, folio
+import desktop, engine, folio
 
 hosts = []
 
@@ -27,7 +27,12 @@ def quit_app(way):
     # Put the keyboard focus in the page, as after a click.
     desktop.post(host.hwnd, 0x8003, 0x405, 0)
     time.sleep(2)
-    if way == 'tray':
+    if way == 'sync':
+        # A download that does not end. Folio must close anyway.
+        engine.sync_batch = lambda *_: time.sleep(600)
+        host.store.progress.begin([1])
+        threading.Thread(target=engine.run_sync, args=(host.store, [1]), daemon=True).start()
+    if way != 'settings':
         # Hide the window, then choose Quit Folio in the tray menu.
         desktop.popup = lambda *_: 2
         desktop.post(host.hwnd, 0x10, 0, 0)

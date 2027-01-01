@@ -849,7 +849,7 @@ function settings(){
  <button class="option" data-act="logos" role="switch" aria-checked="${preferences.logos}" aria-describedby="logoNote" ${preferences.faces?'':'disabled'}>${icon('Store')}Company icons${grow}${icon(preferences.logos?'Check':'Minus')}</button>
  <p class="tip" id="logoNote">Folio asks each sender’s website for its icon, once, and keeps it on this computer. The website can see your IP address. Personal addresses keep initials. An icon does not prove that an email is genuine.</p>
  <button class="option" data-act="autoImages" role="switch" aria-checked="${preferences.autoImages}" aria-describedby="imageNote">${icon('FileImage')}Load external images automatically${grow}${icon(preferences.autoImages?'Check':'Minus')}</button>
- <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><div class="flex"><strong>Folio 0.18.11</strong>${grow}${button('Update','update')}</div><p class="meta">Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
+ <p class="tip" id="imageNote">HTTPS images can tell senders when you open mail. When this is on, images load once you open a message. When off, choose per message.</p><hr><div class="flex">Search ${grow}<kbd>Ctrl K</kbd></div><div class="flex">Compose · Reply · Forward ${grow}<kbd>C</kbd><kbd>R</kbd><kbd>F</kbd></div><div class="flex">Send message ${grow}<kbd>Ctrl Enter</kbd></div><div class="flex">Select a range ${grow}<kbd>Shift + click</kbd></div><div class="flex">Dismiss in follow-up views ${grow}<kbd>D</kbd></div><div class="flex">Navigate messages ${grow}<kbd>↑</kbd><kbd>↓</kbd></div><hr><div class="flex">${button('Outbox','outbox')}${button('Backups','backups')}${button('Pending sync','changes')}</div><div class="flex">${button('Move settings','portable')}${button('Sync activity','syncInfo')}</div><div class="flex"><strong>Folio 0.18.12</strong>${grow}${button('Update','update')}</div><p class="meta">Folio Source-Available License<br>See LICENSE and NOTICE in the Folio folder.<br>Offline cache in SQLite<br>Two-way sync is optional per account. Mail refreshes while Folio is open. Pending server actions and Sent copies · ${pendingCount}</p><div class="flex"><button class="secondary" data-act="quit">Quit Folio</button>${grow}<button class="primary" data-act="close">Done</button></div>`)
  const panel=shade.querySelector('.modal')
  panel.classList.add('settingsRoot')
  panel.scrollTop=settingsScroll
@@ -1526,11 +1526,17 @@ async function desktopSettings(p={}){
  <p class="meta">Notifications show a message count only. Background sync runs for unlocked accounts. Turn startup off before moving the folder.</p>
  `)
 }
+let quitting=false
 async function quitFolio(update=false){
+ if(quitting)return
  if(activeDraft||saving){toast('Finish or close the draft before quitting.');return}
- if(syncing){toast('Wait for sync to finish before quitting.');return}
- await pending
- await api('quit',{update})
+ quitting=true
+ // The backend stops a sync at a safe point, usually within a few seconds.
+ if(syncing){toast('Stopping sync…');clearTimeout(toastTimer)}
+ try{
+  await pending
+  await api('quit',{update})
+ }catch(e){quitting=false;$('#toast').style.display='none';throw e}
  document.body.innerHTML='<div class="empty">'+(update?'Folio is updating and opens again in a moment.':'Folio has stopped. You can close this window.')+'</div>'
 }
 let newVersion=''
@@ -1551,8 +1557,6 @@ async function installUpdate(el){
  try{
   await api('update',{install:newVersion})
   out.textContent='Ready. Restarting…'
-  // The server refuses to stop during a sync, and nothing has changed yet.
-  for(let n=0;syncing&&n<240;n++)await delay(500)
   if(!el.isConnected){toast('Update ready. Choose Update in Settings again to restart.');return}
   await quitFolio(true)
  }finally{el.disabled=false}
@@ -1725,6 +1729,7 @@ async function followSync(s,automatic){
  let failures=0
  while(s.running){
   await delay(650)
+  if(quitting)continue
   try{s=await api('progress');failures=0}
   catch(e){if(++failures>=3)throw e;continue}
   drawProgress(s)

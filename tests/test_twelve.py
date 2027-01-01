@@ -168,6 +168,29 @@ class TwoWay(unittest.TestCase):
             self.assertEqual(s.snapshot()['messages'][0]['label'],'Projects')
             self.assertEqual(s.row(self.id)['box'],'imap:'+box)
         self.assertFalse(any('EXPUNGE' in x for x in sv.log))
+    def test_stopped_sync_continues_next_time(self):
+        s=self.s;sv=self.sv;halt=s.progress.halt
+        for n in range(20,26):sv.mail['INBOX'][str(n)]=(msg,set())
+        sv.seq+=1;sv.changed={str(n) for n in range(20,26)}
+        s.update(self.id,dict(flag=True,unread=False))
+        # Stop after the first of two changes: nothing is lost and nothing is sent twice.
+        real=mail_sync.ack
+        def ack(*a,**k):real(*a,**k);halt.set()
+        with patch.object(mail_sync,'ack',ack):self.sync()
+        self.assertEqual(mail_sync.pending_count(s),1);self.assertEqual(len(s.snapshot()['messages']),1)
+        # Stop after two of six new messages. The folder is not marked as complete.
+        halt.clear();put=s.put;count=[]
+        def slow(*a,**k):
+            count.append(1)
+            if len(count)==2:halt.set()
+            return put(*a,**k)
+        with patch.object(s,'put',slow):self.sync()
+        self.assertEqual(mail_sync.pending_count(s),0);self.assertEqual(len(s.snapshot()['messages']),3)
+        self.assertEqual(s.progress.snapshot()['phase'],'partial')
+        halt.clear();self.sync()
+        self.assertEqual(len(s.snapshot()['messages']),7);self.assertEqual(s.progress.snapshot()['phase'],'complete')
+        self.assertEqual(len([x for x in sv.log if x.startswith('UID STORE')]),2)
+        self.assertEqual(sv.mail['INBOX']['5'][1],{b'\\Seen',b'\\Flagged'})
     def test_uid_reset(self):
         self.s.update(self.id,dict(folder='Trash',unread=False))
         self.sv.validity='8'

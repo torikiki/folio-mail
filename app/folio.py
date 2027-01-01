@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 BASE=Path(__file__).resolve().parent
 sys.path.insert(0,str(BASE.parent/'vendor'))
 sys.path.insert(0,str(BASE))
-from engine import Store,register,start_sync,fetch_body,original,draft,deliver,Problem,check,decoded,encoded,err,dumps,MIB
+from engine import Store,register,start_sync,stop_sync,fetch_body,original,draft,deliver,Problem,check,decoded,encoded,err,dumps,MIB
 from services import calendar
 from transfer import export_settings,transfer
 
@@ -143,11 +143,15 @@ class Handler(BaseHTTPRequestHandler):
             p=json.loads(self.rfile.read(n))
             op=p.pop('opName')
             if op=='quit':
-                check(not self.server.store.progress.snapshot()['running'],'Sync in progress. Wait for it to finish before quitting.')
-                check(not self.server.store.pending_config,'Wait for pending write settings before quitting.')
-                if p.get('update') is True:
-                    import update
-                    update.hand_over(self.server.store)
+                stop_sync(self.server.store)
+                try:
+                    check(not self.server.store.pending_config,'Wait for pending write settings before quitting.')
+                    if p.get('update') is True:
+                        import update
+                        update.hand_over(self.server.store)
+                except Exception:
+                    self.server.store.progress.halt.clear()  # Folio stays open.
+                    raise
                 self.reply(200,b'{"result":true}')
                 self.server.stop.set()
                 return

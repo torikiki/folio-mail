@@ -103,9 +103,9 @@ def smoke(root, profile):
 
 
 def quit_cleanly(root, directory):
-    """Quit from Settings and from the tray menu. Neither may end in the error dialog."""
+    """Quit from Settings, from the tray menu and during a sync. None may end in the error dialog."""
     failed = []
-    for way in ('settings', 'tray'):
+    for way in ('settings', 'tray', 'sync'):
         profile = directory / ('quit-' + way)
         profile.mkdir()
         script = Path(__file__).resolve().with_name('check_windows_quit.py')
