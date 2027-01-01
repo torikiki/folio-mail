@@ -83,6 +83,17 @@ class Updater(unittest.TestCase):
             real(a,b)
         with patch.object(update.os,'rename',rename):self.assertRaises(OSError,update.swap,self.base,.1)
         self.assertEqual([self.text(n) for n in update.NEEDED],['old']*len(update.NEEDED))
+    @unittest.skipUnless(os.name=='nt','Only Windows refuses to delete read-only folders.')
+    def test_read_only_folders_do_not_block_the_next_update(self):
+        # OneDrive marks the folders it syncs as read-only, and a copy of the runtime folder keeps the mark.
+        for folder in [self.base,*self.base.rglob('*')]:
+            if folder.is_dir():os.chmod(folder,0o555)
+        for _ in range(2):
+            update.prepare(self.s,'9.9.9');update.swap(self.base,1)
+            self.assertEqual(self.text('app/ui.js'),'new');self.s.update_ready=''
+            for folder in (self.base/'_previous').rglob('*'):
+                if folder.is_dir():os.chmod(folder,0o555)
+        update.loaded(self.s);self.assertFalse((self.profile/'update').exists())
     def test_window_reports_only_during_an_update(self):
         home=self.profile/'update';update.loaded(self.s);self.assertFalse(home.exists())
         home.mkdir();(home/'result.json').write_text('{"version":"1"}');update.loaded(self.s)
