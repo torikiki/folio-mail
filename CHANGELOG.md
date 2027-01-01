@@ -1,5 +1,10 @@
 # Changelog
 
+## Folio 0.18.11 · 1 January 2027
+
+- Updating from Settings no longer stops with operating system error 183 when the Folio folder, or a part of it, is
+  marked read-only, as OneDrive does. If an earlier version shows this error, README.txt explains what to delete.
+
 ## Folio 0.18.10 · 1 January 2027
 
 - Choose a person in Contacts to see all mail from them and to them in one list, from every folder except Trash

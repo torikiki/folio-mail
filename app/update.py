@@ -8,7 +8,7 @@ import json,os,re,shutil,subprocess,sys,time,zipfile
 from hashlib import sha256
 from pathlib import Path
 
-VERSION='0.18.10'
+VERSION='0.18.11'
 REPO='torikiki/folio-mail'
 BASE=Path(__file__).resolve().parents[1]
 NEW,OLD='_new','_previous'
@@ -101,11 +101,12 @@ def prepare(store,wanted):
         new=latest()
         check(new['newer'],'You already have the latest version.')
         check(new['version']==wanted,'A newer version has just appeared. Choose Update again.')
-        shutil.rmtree(home,ignore_errors=True)
-        home.mkdir(parents=True,exist_ok=True)
+        clear(home,True)
+        check(not home.exists(),'Files of an earlier update are still in use. Restart your computer, then update again.')
+        home.mkdir(parents=True)
         staged=BASE/NEW
         try:
-            if staged.exists():shutil.rmtree(staged)
+            if staged.exists():clear(staged)
             staged.mkdir()
         except OSError:raise Problem('Folio cannot change its own folder. Move the Folio folder to a place such as Documents, then update.') from None
         check(min(shutil.disk_usage(p).free for p in (BASE,home))>500*MIB,'Not enough free disk space for the update.')
@@ -127,8 +128,8 @@ def prepare(store,wanted):
         store.update_ready=wanted
         return dict(version=wanted)
     except Exception:
-        shutil.rmtree(BASE/NEW,ignore_errors=True)
-        shutil.rmtree(home,ignore_errors=True)
+        clear(BASE/NEW,True)
+        clear(home,True)
         raise
     finally:store.update_lock.release()
 
@@ -147,7 +148,7 @@ def loaded(store):
     home=workspace(store)
     if not home.is_dir() or store.update_lock.locked() or getattr(store,'update_ready',''):return
     if (home/'result.json').is_file():(home/'started').write_text(VERSION,encoding='ascii')
-    else:shutil.rmtree(home,ignore_errors=True)
+    else:clear(home,True)
 
 def result(store):
     path=workspace(store)/'result.json'
@@ -157,6 +158,17 @@ def result(store):
     return data
 
 # --- The helper. Only the standard library from here on.
+
+def clear(path,quiet=False):
+    """Delete a folder, including read-only parts. OneDrive marks the folders it syncs as read-only, copies keep
+    the mark, and Windows refuses to delete them. With quiet, whatever is still in use stays."""
+    def retry(action,name,error):
+        try:
+            if action not in (os.unlink,os.rmdir):raise error
+            os.chmod(name,0o700);action(name)
+        except OSError:
+            if not quiet:raise
+    shutil.rmtree(path,onexc=retry)
 
 def patient(action,*args,seconds=30):
     # Windows can hold a file for a moment after a program closes, for example while it is scanned.
@@ -182,7 +194,7 @@ def closed(lock,seconds):
 def swap(base,seconds=30):
     """Move the new files in and the old ones to _previous. Undo everything if one move fails."""
     new,old=base/NEW,base/OLD
-    if old.exists():patient(shutil.rmtree,old,seconds=seconds)
+    if old.exists():patient(clear,old,seconds=seconds)
     old.mkdir()
     moved=[]
     def move(a,b):
@@ -195,19 +207,19 @@ def swap(base,seconds=30):
     except OSError:
         for a,b in reversed(moved):patient(os.rename,b,a,seconds=seconds)
         raise
-    shutil.rmtree(new,ignore_errors=True)
+    clear(new,True)
 
 def restore(base,seconds=30):
     """Put the previous version back."""
     failed=base/NEW
-    if failed.exists():patient(shutil.rmtree,failed,seconds=seconds)
+    if failed.exists():patient(clear,failed,seconds=seconds)
     failed.mkdir()
     for item in sorted((base/OLD).iterdir()):
         here=base/item.name
         if here.exists():patient(os.rename,here,failed/item.name,seconds=seconds)
         patient(os.rename,item,here,seconds=seconds)
-    shutil.rmtree(failed,ignore_errors=True)
-    shutil.rmtree(base/OLD,ignore_errors=True)
+    clear(failed,True)
+    clear(base/OLD,True)
 
 def start(base,test):
     return subprocess.Popen([str(base/'Folio.exe')]+(['--test-profile'] if test else []),cwd=str(base))

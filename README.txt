@@ -1,4 +1,4 @@
-Folio 0.18.10 · Windows x64 · 1 January 2027
+Folio 0.18.11 · Windows x64 · 1 January 2027
 
 First launch
 
@@ -25,6 +25,9 @@ Folio contacts GitHub only when you choose Update. If Folio is in a folder
 that Windows protects, such as Program Files, move it to Documents first.
 If an update is interrupted, for example by a power cut, extract the ZIP
 from GitHub again. Your mail and settings are stored in another place.
+If version 0.18.10 or earlier reports operating system error 183, quit
+Folio and delete the update folder in %LOCALAPPDATA%\Folio and the
+_previous folder next to Folio.exe. Then update again.
 
 Gmail, iCloud and calendars
 In Settings > Accounts > Connect account, choose Gmail or Apple iCloud and
