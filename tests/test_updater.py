@@ -83,6 +83,21 @@ class Updater(unittest.TestCase):
             real(a,b)
         with patch.object(update.os,'rename',rename):self.assertRaises(OSError,update.swap,self.base,.1)
         self.assertEqual([self.text(n) for n in update.NEEDED],['old']*len(update.NEEDED))
+    def test_leftovers_of_an_earlier_update(self):
+        # Behave like Windows, which refuses to delete a read-only folder.
+        real=os.rmdir
+        def rmdir(path,**kw):
+            if not os.stat(path,**kw).st_mode&0o200:raise PermissionError(13,'read-only')
+            real(path,**kw)
+        left=self.profile/'update'/'runtime';left.mkdir(parents=True);left.chmod(0o555)
+        for folder in (self.base/'_previous',self.base/'_new'):folder.mkdir();folder.chmod(0o555)
+        with patch.object(os,'rmdir',rmdir):
+            update.prepare(self.s,'9.9.9');update.swap(self.base,.1)
+        self.assertEqual(self.text('app/ui.js'),'new');self.assertEqual(self.text('_previous/app/ui.js'),'old');self.assertFalse((self.base/'_new').exists())
+        # Files that are really in use: say so before the download, and change nothing.
+        def busy(path,**kw):raise PermissionError(13,'in use')
+        with patch.object(os,'rmdir',busy):self.assertRaisesRegex(engine.Problem,'still in use',update.prepare,self.s,'9.9.9')
+        self.assertEqual(self.text('app/ui.js'),'new');self.assertFalse(self.s.update_lock.locked())
     @unittest.skipUnless(os.name=='nt','Only Windows refuses to delete read-only folders.')
     def test_read_only_folders_do_not_block_the_next_update(self):
         # OneDrive marks the folders it syncs as read-only, and a copy of the runtime folder keeps the mark.

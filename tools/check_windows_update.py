@@ -92,6 +92,13 @@ def case(directory, source, broken, failures):
         root, profile = place / source.stem, directory / ('profile ' + label)
         profile.mkdir()
         (root / 'my notes.txt').write_text('mine')
+        # OneDrive marks folders as read-only. Earlier versions could not delete such leftovers of an update.
+        for left in (profile / 'Folio-Test/update/runtime', root / '_previous/app'):
+            left.mkdir(parents=True)
+            left.chmod(0o555)
+        for folder in root.rglob('*'):
+            if folder.is_dir():
+                folder.chmod(0o555)
         new = directory / (label + '.zip')
         make(source, new, broken)
         before = (root / 'app/update.py').read_text(encoding='utf-8')
