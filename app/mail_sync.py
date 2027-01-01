@@ -153,6 +153,7 @@ def upload_actions(s,cl,a,caps):
     active=None
     blocked=set()
     for r in rows:
+        if s.progress.halt.is_set():return
         with s.db() as c:
             if not c.execute('select 1 from pending where ticket=?',(r['ticket'],)).fetchone():continue
         name=r['box'][5:]
@@ -215,6 +216,7 @@ def sent_copies(s,cl,a):
     name=destination(a,'Sent')
     validity=select(cl,name)
     for key,mid,attempted in keys:
+        if s.progress.halt.is_set():return
         found=matches(cl,mid)
         # Gmail files sent mail by itself, sometimes a little later. Never upload a second copy.
         if not found and engine.gmail(a['host']):continue
@@ -293,6 +295,7 @@ def drafts(s,cl,a,caps):
     name=destination(a,'Drafts')
     validity=select(cl,name,True)
     for key in keys:
+        if s.progress.halt.is_set():return
         try:draft_copy(s,cl,a,name,validity,key)
         except Problem as e:s.progress.issue(str(e))
 

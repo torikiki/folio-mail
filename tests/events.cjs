@@ -10,16 +10,18 @@ const calendar={events:[event(3),event(4),event(5,{sourceId:'c2',calendar:'Googl
  calendars:[{id:'c1',name:'Work',linked:2,writable:true,locked:false},{id:'c2',name:'Google',link:true,writable:false,locked:false}]}
 const full={href:'/w/3.ics',mark:'"1"',title:'Event 3',place:'Room',notes:'Line <b>1</b>\nLine 2',allDay:false,start:day(3)+'T09:30',end:day(3)+'T10:00',repeats:false}
 full.guests=[];full.mine=true;full.sends=''
+const job={job:'j1',running:true,phase:'downloading',account:'Sam',folder:'Inbox',accounts:1,folders:1,folderNumber:1,scanned:1,checked:0,checks:9,total:9,done:1,added:1,written:0,skipped:0,headers:0,bytes:9,alerts:[],finished:0,elapsed:1,quiet:0,eta:null}
 let read=full,notice='',failing='',latest={current:'0.0.1',version:'0.0.2',newer:true,notes:'Better <i>things</i>',size:15e6,can:true,page:'https://github.com/x'}
 w.fetch=async(_,o)=>{
  const r=JSON.parse(o.body);requests.push(r)
- const state={desktop:true,instance:'x',cursor:1,full:true,deleted:[],messages:[],settings:{},pending:0,accounts:[{id:1,name:'Local',address:'',kind:'local'},{id:2,name:'Sam',address:'sam@example.test',kind:'imap',selected:['INBOX'],boxes:[]}]}
- if(failing&&(r.op?.startsWith('event')||r.install))return {ok:true,json:async()=>({error:failing})}
+ const state={desktop:true,instance:'x',cursor:1,full:true,deleted:[],messages:[],settings:{},pending:0,accounts:[{id:1,name:'Local',address:'',kind:'local'},{id:2,name:'Sam',address:'sam@example.test',kind:'imap',unlocked:true,selected:['INBOX'],boxes:[]}]}
+ if(['sync','progress'].includes(r.opName))return {ok:true,json:async()=>({result:{...job}})}
+ if(failing&&(r.op?.startsWith('event')||r.install||r.opName==='quit'))return {ok:true,json:async()=>({error:failing})}
  const result=r.opName==='state'?state:r.opName==='calendar'?(r.op==='eventRead'?read:r.year===now.getFullYear()&&r.month===now.getMonth()+1?{...calendar,notice:r.op==='eventSave'?notice:''}:{...calendar,events:[]}):r.opName==='update'?(r.result?null:r.install?{version:r.install}:latest):[]
  return {ok:true,json:async()=>({result:JSON.parse(JSON.stringify(result))})}
 }
 const ui=fs.readFileSync(path.join(app,'ui.js'),'utf8')
-w.eval(ui.slice(0,ui.lastIndexOf('start().catch('))+'\nwindow.t={reload,change,action}})()')
+w.eval(ui.slice(0,ui.lastIndexOf('start().catch('))+'\nwindow.t={reload,change,action,syncAll}})()')
 const click=async q=>{const el=typeof q==='string'?$(q):q;assert(el,'Missing '+q);el.click();await wait()}
 const sent=op=>requests.filter(r=>r.op===op),events=()=>[...w.document.querySelectorAll('.event')]
 const set=(id,v)=>{$('#'+id).value=v;$('#'+id).dispatchEvent(new w.Event('change'))}
@@ -72,7 +74,14 @@ const sure=async yes=>{await wait();$('#sure .'+(yes?'primary':'secondary')).cli
  failing='Not enough free disk space';await click('[data-act=installUpdate]');assert.match($('#feedback').textContent,/disk space/);assert(!requests.some(r=>r.opName==='quit'))
  failing='';latest.newer=false;w.t.action('update');await wait();assert.match($('.modal').textContent,/latest version, 0\.0\.1/)
  latest={...latest,newer:true,can:false};w.t.action('update');await wait();assert.equal($('[data-act=installUpdate]'),null);assert.equal($('.modal a').target,'_blank')
+ // A sync does not hold up quitting. If quitting fails, the sync display goes on.
+ w.t.syncAll(0,true).catch(()=>{});await wait();assert(!$('#syncMeter').hidden)
+ const toastText=()=>$('#toast').style.display==='none'?'':$('#toast').textContent,quits=()=>requests.filter(r=>r.opName==='quit').length
+ failing='Wait for pending write settings';w.t.action('close');w.t.action('quit');assert.equal(toastText(),'Stopping sync…');await wait()
+ assert.equal(quits(),1);assert.match(toastText(),/pending write settings/);failing=''
+ const polls=requests.filter(r=>r.opName==='progress').length;await wait(1400);assert(requests.filter(r=>r.opName==='progress').length>polls);assert(!$('#syncMeter').hidden)
  latest.can=true;w.t.action('update');await wait();await click('[data-act=installUpdate]');await wait(60)
+ assert.equal(quits(),2)
  assert.equal(requests.findLast(r=>r.install).install,'0.0.2');assert.equal(requests.at(-1).opName,'quit');assert.equal(requests.at(-1).update,true)
  assert.match(w.document.body.textContent,/opens again in a moment/)
  console.log('Events and updates passed');w.close()

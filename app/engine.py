@@ -499,6 +499,7 @@ class Progress:
     def __init__(self):
         self.guard=threading.RLock()
         self.state=dict(running=False,phase='idle',job='')
+        self.halt=threading.Event()  # Folio is quitting: stop at the next safe point and start nothing new.
     def begin(self,ids):
         with self.guard:
             if self.state['running']: return False
@@ -535,7 +536,7 @@ class Progress:
         with self.guard:
             self.duration=time.monotonic()-self.started
             s=self.state
-            phase='partial' if s['alerts'] or s['skipped'] or s['done']<s['total'] else 'complete'
+            phase='partial' if s['alerts'] or s['skipped'] or s['done']<s['total'] or self.halt.is_set() else 'complete'
             self.step(running=False,phase=phase,finished=int(time.time()*1000))
     def snapshot(self,compact=False):
         with self.guard:
@@ -584,6 +585,7 @@ def sync_box(store,cl,a,box,plan,progress,reselect):
     skipped=progress.snapshot()['skipped']
     for offset in range(0,len(targets),100):
         batch=targets[offset:offset+100]
+        if progress.halt.is_set():return
         progress.step(phase='checking')
         ok,items=cl.uid('FETCH',','.join(map(str,batch)),'(UID FLAGS RFC822.SIZE)')
         check(ok=='OK','Folder metadata failed to load.')
@@ -617,6 +619,8 @@ def sync_box(store,cl,a,box,plan,progress,reselect):
                             c.execute('update message set data=? where id=?',(dumps(complete),saved[uid]))
                             cache_preview(c,saved[uid],complete)
                 continue
+            # The next sync continues here. The folder marker is not stored yet.
+            if progress.halt.is_set():return
             partial=size>MAX if not a['limit'] else size>2*MIB or size>budget
             progress.step(phase='downloading')
             started=time.monotonic()
@@ -706,6 +710,7 @@ def flush_current(store,client,a):
     import mail_sync
     idx=a['id']
     with folder_lock:
+        if store.progress.halt.is_set():return
         current=store.account(idx)
         if any(bool(current.get(k))!=bool(a.get(k)) for k in ('twoWay','verifiedMoves','syncDrafts')):
             return
@@ -730,6 +735,7 @@ def run_sync(store,ids):
         except Exception as exc:
             job.issue(err(exc))
         with folder_lock:
+            if job.halt.is_set():store.sync_queue.clear()
             if not store.sync_queue:
                 job.finish()
                 return
@@ -746,6 +752,7 @@ def sync_batch(store,ids):
         job.inc(folders=sum(len(a['selected']) for a in accounts))
         planned=[]
         for a in accounts:
+            if job.halt.is_set():break
             job.step(phase='connecting',account=a['name'],folder='')
             entries=[]
             try:
@@ -773,6 +780,7 @@ def sync_batch(store,ids):
                         reads.discard()
                     for b in a['boxes']:
                         if b['id'] not in a['selected']:continue
+                        if job.halt.is_set():break
                         job.step(phase='scanning',folder=b['name'])
                         try: plan=reads.scan(b)
                         except Exception as e:
@@ -790,6 +798,7 @@ def sync_batch(store,ids):
             except Exception as e: job.issue(a['name']+' · '+err(e))
         # Reconnect for each account so a long first download cannot expire later sessions.
         for a,entries in planned:
+            if job.halt.is_set():break
             job.step(phase='reconnecting',account=a['name'],folder='')
             try:
                 with ExitStack() as session:
@@ -802,6 +811,7 @@ def sync_batch(store,ids):
 def transfer(store,a,reads,entries,reuse):
     progress=store.progress
     for b,plan in entries:
+        if progress.halt.is_set():return
         client=reads.get()
         progress.inc(folderNumber=1)
         progress.step(phase='checking',folder=b['name'])
@@ -815,7 +825,16 @@ def transfer(store,a,reads,entries,reuse):
 def start_sync(store,ids):
     with folder_lock:return _start_sync(store,ids)
 
+def stop_sync(store,seconds=5):
+    """Folio is quitting. Changes on their way to the server finish first. A slow download may be cut off: what is
+    already saved stays, and the next sync fetches the rest."""
+    job=store.progress
+    with folder_lock:job.halt.set()  # No upload starts after this.
+    end=time.monotonic()+seconds
+    while job.snapshot()['running'] and (store.flushing is not None or time.monotonic()<end):time.sleep(.05)
+
 def _start_sync(store,ids):
+    if store.progress.halt.is_set():return store.progress.snapshot()
     ids=list(dict.fromkeys(map(int,ids)))
     enabled={a['id'] for a in store.accounts() if a.get('kind')=='imap' and a['unlocked']}
     check(ids and set(ids)<=enabled,'Select an unlocked account.')
