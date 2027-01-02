@@ -77,5 +77,37 @@ function setup(grouped=false){
  assert.equal(cc('max@x.test, climax@x.test, joe@x.test','','boss@x.test'),'climax@x.test, joe@x.test')
  assert.equal(cc('Max <max@x.test>, "Vale, Ada" <ada@x.test>','Bob <bob@x.test>, ADA@x.test','"Bob" <bob@x.test>'),'"Vale, Ada" <ada@x.test>')
  assert.equal(cc('max@x.test','','boss@x.test'),'')
+ // Received mail leads a conversation in the inbox. Replies show when it is open, and never move it.
+ const base=2000000000,mail=(id,title,extra={})=>({id,acct:1,folder:'Inbox',stamp:base+id,title,body:'Body',files:[],name:'Chris',address:'chris@example.test',recipients:'me@test.local',mid:'<'+id+'@example.test>',refs:[],...extra})
+ const sent=(id,title,recipients,extra={})=>mail(id,title,{folder:'Sent',name:'Me',address:'me@test.local',recipients,...extra})
+ const load=(...messages)=>t.hydrate({accounts:[{id:1,name:'Local',address:'me@test.local'}],messages:messages.sort((a,b)=>b.stamp-a.stamp)})
+ const shown=()=>[...node('aside').innerHTML.matchAll(/data-act="((?:read|bundle):\d+)"/g)].map(x=>x[1])
+ const inbox=(...messages)=>{load(...messages);click('view:Inbox');return shown()}
+ const invoice=mail(1,'Invoice'),lunch=mail(2,'Lunch',{name:'Bea',address:'bea@example.test'})
+ const reply=sent(3,'Re: Invoice','chris@example.test',{refs:['<1@example.test>']})
+ assert.deepEqual(inbox(invoice,lunch,reply),['read:2','bundle:1'])
+ assert.match(node('aside').innerHTML,/class="ell subject">Chris</)
+ click('bundle:1');assert.deepEqual(shown(),['read:2','bundle:1','read:3','read:1']);assert.equal(t.getSel(),1)
+ // An answer moves the conversation up and becomes its top line.
+ const answer=mail(4,'Re: Invoice',{refs:['<1@example.test>','<3@example.test>']})
+ assert.deepEqual(inbox(invoice,lunch,reply,answer),['bundle:4','read:2'])
+ // A copy to yourself is in the inbox, but is not received mail either.
+ assert.deepEqual(inbox(invoice,lunch,reply,{...reply,id:5,folder:'Inbox'}),['read:2','bundle:1'])
+ assert.deepEqual(inbox(lunch,sent(3,'Holiday','me@test.local',{folder:'Inbox'})),['read:3','read:2'])
+ // The same subject alone does not make a conversation.
+ const other=mail(5,'Invoice',{name:'Dan',address:'dan@example.test'})
+ assert.deepEqual(inbox(invoice,sent(3,'Invoice','dan@example.test')),['read:1'])
+ assert.deepEqual(inbox(invoice,sent(3,'Invoice','chris@example.test')),['read:1'])
+ assert.deepEqual(inbox(invoice,other),['read:5','read:1'])
+ assert.deepEqual(inbox(invoice,{...other,title:'Re: Invoice',refs:['<1@example.test>']}),['bundle:5'])
+ assert.deepEqual(inbox(invoice,{...other,title:'Parking',refs:['<1@example.test>']}),['read:5','read:1'])
+ // Replies without usable headers go by the person, in both directions.
+ assert.deepEqual(inbox(invoice,other,sent(6,'Re: Invoice','Chris <CHRIS@example.test>',{refs:['<gone@example.test>']})),['read:5','bundle:1'])
+ assert.deepEqual(inbox(sent(1,'Question','dan@example.test, bea@example.test'),mail(2,'R: Question',{address:'Bea@example.test'}),mail(3,'Question')),['read:3','bundle:2'])
+ // New mail can link a conversation to an older message. It stays open at the same message.
+ const second=mail(3,'Re: Invoice',{refs:['<1@example.test>']})
+ inbox(invoice,lunch,second);click('bundle:3');click('read:1')
+ load(invoice,lunch,second,mail(4,'Re: Invoice',{refs:['<1@example.test>','<0@example.test>']}));t.render()
+ assert.deepEqual(shown(),['bundle:4','read:4','read:3','read:1','read:2']);assert.equal(t.getSel(),1)
  console.log('Selection handlers passed')
 })().catch(err=>{console.error(err);process.exitCode=1})

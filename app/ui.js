@@ -243,9 +243,9 @@ async function folderOp(op,el){
   toast(op==='create'?'Folder created':op==='delete'?'Folder deleted':'Folders refreshed')
  }finally{dialog.inert=false}
 }
+// Mail with the same key shares one row in the list. See groupMessages.
 function groupKey(m){
- const subject=m.title.replace(/^(?:(?:re|r|rif|ris|fw|fwd|i|aw|sv|tr)(?:\[\d+\])?\s*:\s*)+/i,'').trim().replace(/\s+/g,' ').toLowerCase()
- return JSON.stringify([m.acct,subject&&subject!=='(no subject)'?subject:m.id])
+ return m.conversation??JSON.stringify([m.acct,m.id])
 }
 
 
@@ -615,7 +615,8 @@ function list(reset){
  for(const row of rows){
   if(row.items.length>1){
    row.items.sort((a,b)=>b.stamp-a.stamp||b.id-a.id)
-   row.head=row.items[0]
+   // Only received mail leads a conversation in the inbox. Sent replies show when it is open.
+   row.head=(folder==='Inbox'&&(row.items.find(m=>!m.out)||row.items.find(m=>m.folder==='Inbox')))||row.items[0]
    groups.set(row.head.id,row)
   }
   row.open=row.key===openGroup
@@ -1212,17 +1213,18 @@ function welcome(){
 // Explicit choices are the sole source of membership. Headers link messages
 // for reading and for optional AI context, never to change a tracking choice.
 let desktopMode=false
+function linkRoot(links,id){
+ while(links.has(id)){
+  const parent=links.get(id)
+  if(links.has(parent))links.set(id,links.get(parent))
+  id=parent
+ }
+ return id
+}
+const mailKey=(m,id)=>m.acct+'|'+id.trim().toLowerCase()
 function linkMessages(){
  const answers=new Map(),links=new Map(),history=new Map(),copies=new Map()
- const key=(m,id)=>m.acct+'|'+id.trim().toLowerCase()
- function root(id){
-  while(links.has(id)){
-   const parent=links.get(id)
-   if(links.has(parent))links.set(id,links.get(parent))
-   id=parent
-  }
-  return id
- }
+ const key=mailKey,root=id=>linkRoot(links,id)
  const rows=mail.filter(m=>!m.key&&!['Drafts','Trash'].includes(m.folder))
  for(const m of rows){
   m.copyKey=m.mid?key(m,m.mid):m.acct+'|local:'+m.id
@@ -1259,6 +1261,30 @@ function linkMessages(){
   }
  }
  for(const m of rows)m.replied=m.out&&(answers.get(m.thread)||0)>m.stamp
+}
+// Group mail for the list. A conversation has one subject. Its mail is linked by reply headers or has the same sender.
+// Some replies name no message that is stored here. They go by the person they answer or come from.
+const replyPrefix=/^(?:(?:re|r|rif|ris|fw|fwd|i|aw|sv|tr)(?:\[\d+\])?\s*:\s*)+/i
+function groupMessages(){
+ const links=new Map(),rows=[],known=new Set(mail.map(m=>m.copyKey)),unlinked=new Set()
+ for(const m of mail){
+  const subject=m.title.replace(replyPrefix,'').trim().replace(/\s+/g,' ').toLowerCase()
+  if(m.key||m.folder==='Drafts'||!subject||subject==='(no subject)')continue
+  const person=who=>JSON.stringify([m.acct,subject,'person',who])
+  const loose=replyPrefix.test(m.title)&&!m.refs?.some(ref=>ref&&known.has(mailKey(m,ref)))
+  const from=m.out?null:person(m.address.toLowerCase())
+  if(from&&loose)unlinked.add(from)
+  m.conversation=JSON.stringify([m.acct,subject,'thread',m.thread??m.id])
+  rows.push({m,person,loose,from})
+ }
+ for(const {m,person,loose,from} of rows){
+  const people=from?[from]:loose?m.sentTo.slice(0,1).map(person):m.sentTo.map(person).filter(p=>unlinked.has(p))
+  for(const p of people){
+   const a=linkRoot(links,p),b=linkRoot(links,m.conversation)
+   if(a!==b)links.set(b,a)
+  }
+ }
+ for(const {m} of rows)m.conversation=linkRoot(links,m.conversation)
 }
 function canTrack(m){
  return m&&!m.key&&!['Trash','Drafts','Snoozed'].includes(m.folder)
@@ -1582,6 +1608,7 @@ window.addEventListener?.('folioRestore',()=>{
 // Places in team that Contacts lists: people who wrote, and senders of any kind that were written to.
 const correspondents=new Set()
 function hydrate(state){
+ const open=new Set(openGroup===null?[]:mail.filter(m=>groupKey(m)===openGroup&&(m.id===sel||picked.has(m.id))).map(m=>m.id))
  searchResults=new Map()
  desktopMode=!!state.desktop;windows=state.windows;boxes=state.accounts;options=state.settings||{}
  if(acct===1||!box(acct))acct=0
@@ -1630,6 +1657,10 @@ function hydrate(state){
  correspondents.clear()
  for(const [key,p] of addressBook)if(heard.has(p)||wroteTo.has(key))correspondents.add(p)
  linkMessages()
+ groupMessages()
+ // New mail can change the key of the open conversation. Keep it open.
+ const reading=mail.find(m=>open.has(m.id))
+ if(reading)openGroup=groupKey(reading)
 }
 function persist(){
  options={...options,appearance:preferences,labels,custom}
